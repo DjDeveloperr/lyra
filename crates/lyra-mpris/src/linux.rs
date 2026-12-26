@@ -331,6 +331,20 @@ impl LyraControl {
         (self.on_command)(Command::SetVolume(clamped));
         Ok(())
     }
+
+    fn set_shuffle(&self, enabled: bool) {
+        (self.on_command)(Command::SetShuffle(enabled));
+    }
+
+    fn set_repeat(&self, mode: &str) -> zbus::fdo::Result<()> {
+        let parsed = RepeatMode::parse(mode).ok_or_else(|| {
+            zbus::fdo::Error::InvalidArgs(
+                "repeat mode must be \"off\", \"all\", or \"one\"".into(),
+            )
+        })?;
+        (self.on_command)(Command::SetRepeat(parsed));
+        Ok(())
+    }
 }
 
 // ── Handle ───────────────────────────────────────────────────────────────────

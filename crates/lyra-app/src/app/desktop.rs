@@ -61,6 +61,19 @@ impl Lyra {
                 self.save_soon();
                 self.dirty = true;
             }
+            lyra_mpris::Command::SetShuffle(on) => {
+                self.set_shuffle(on);
+                self.dirty = true;
+            }
+            lyra_mpris::Command::SetRepeat(mode) => {
+                let repeat = match mode {
+                    lyra_mpris::RepeatMode::Off => crate::queue::Repeat::Off,
+                    lyra_mpris::RepeatMode::All => crate::queue::Repeat::All,
+                    lyra_mpris::RepeatMode::One => crate::queue::Repeat::One,
+                };
+                self.set_repeat(repeat);
+                self.dirty = true;
+            }
             lyra_mpris::Command::PlayTrack(id) => self.play_tracks_from_control(vec![id], 0),
             lyra_mpris::Command::PlayTracks { track_ids, start } => {
                 self.play_tracks_from_control(track_ids, start);
@@ -589,5 +602,32 @@ mod tests {
             "nudge_volume must schedule a prefs.json write"
         );
         assert!(app.dirty, "nudge_volume must mark state dirty");
+    }
+
+    #[test]
+    fn mpris_set_shuffle_and_repeat_update_queue_state() {
+        let mut app = Lyra::new(Backend::mock(), Saved::default());
+        assert!(!app.queue.shuffle());
+        assert_eq!(app.repeat(), crate::queue::Repeat::Off);
+
+        app.handle_mpris(lyra_mpris::Command::SetShuffle(true));
+        assert!(app.queue.shuffle());
+        assert!(app.dirty);
+
+        app.dirty = false;
+        app.handle_mpris(lyra_mpris::Command::SetShuffle(false));
+        assert!(!app.queue.shuffle());
+        assert!(app.dirty);
+
+        app.dirty = false;
+        app.handle_mpris(lyra_mpris::Command::SetRepeat(lyra_mpris::RepeatMode::All));
+        assert_eq!(app.repeat(), crate::queue::Repeat::All);
+        assert!(app.dirty);
+
+        app.handle_mpris(lyra_mpris::Command::SetRepeat(lyra_mpris::RepeatMode::One));
+        assert_eq!(app.repeat(), crate::queue::Repeat::One);
+
+        app.handle_mpris(lyra_mpris::Command::SetRepeat(lyra_mpris::RepeatMode::Off));
+        assert_eq!(app.repeat(), crate::queue::Repeat::Off);
     }
 }

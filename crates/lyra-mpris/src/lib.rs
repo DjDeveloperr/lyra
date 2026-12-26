@@ -56,6 +56,15 @@ impl RepeatMode {
             Self::One => "one",
         }
     }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "off" => Some(Self::Off),
+            "all" => Some(Self::All),
+            "one" => Some(Self::One),
+            _ => None,
+        }
+    }
 }
 
 /// Stream quality metadata returned inside [`ControlStatus`].
@@ -160,6 +169,10 @@ pub enum Command {
     SetPosition(Duration),
     /// Volume in `0.0..=1.0`.
     SetVolume(f64),
+    /// Enable or disable queue shuffle (`org.lyra.Control.SetShuffle`).
+    SetShuffle(bool),
+    /// Set queue repeat mode (`org.lyra.Control.SetRepeat`).
+    SetRepeat(RepeatMode),
     /// Start playback of a track by catalog/library ID (`org.lyra.Control.PlayTrack`).
     PlayTrack(String),
     /// Start playback of a list of tracks by catalog/library IDs beginning at `start`

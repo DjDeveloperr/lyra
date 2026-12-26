@@ -1017,25 +1017,32 @@ impl Lyra {
         self.save_session_soon();
     }
 
-    pub fn toggle_shuffle(&mut self) {
-        if self.queue.station().is_some() {
+    pub fn set_shuffle(&mut self, on: bool) {
+        if self.queue.station().is_some() || self.queue.shuffle() == on {
             return;
         }
-        let on = !self.queue.shuffle();
         self.queue.set_shuffle(on);
         self.after_queue_change();
     }
 
-    pub fn cycle_repeat(&mut self) {
-        if self.queue.station().is_some() {
+    pub fn toggle_shuffle(&mut self) {
+        self.set_shuffle(!self.queue.shuffle());
+    }
+
+    pub fn set_repeat(&mut self, repeat: Repeat) {
+        if self.queue.station().is_some() || self.queue.repeat == repeat {
             return;
         }
-        self.queue.repeat = self.queue.repeat.cycle();
+        self.queue.repeat = repeat;
         // Repeat drops the waiting picks but keeps the station, which carries on afterwards.
         if self.repeat() != Repeat::Off {
             self.queue.clear_suggestions();
         }
         self.after_queue_change();
+    }
+
+    pub fn cycle_repeat(&mut self) {
+        self.set_repeat(self.queue.repeat.cycle());
     }
 
     pub fn repeat(&self) -> Repeat {

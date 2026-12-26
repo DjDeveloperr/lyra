@@ -555,6 +555,35 @@ fn dbus_lyra_control_interface_roundtrip() {
     let updated_json: String = control_proxy.call("StatusJson", &()).unwrap();
     let updated: ControlStatus = serde_json::from_str(&updated_json).unwrap();
     assert!((updated.volume - 0.35).abs() < 1e-6);
+
+    // SetShuffle delivers Command::SetShuffle.
+    control_proxy
+        .call::<_, _, ()>("SetShuffle", &(false,))
+        .unwrap();
+    assert_eq!(recv_cmd(&rx), Command::SetShuffle(false));
+    control_proxy
+        .call::<_, _, ()>("SetShuffle", &(true,))
+        .unwrap();
+    assert_eq!(recv_cmd(&rx), Command::SetShuffle(true));
+
+    // SetRepeat delivers Command::SetRepeat (case-insensitive, trimmed) and rejects invalid modes.
+    control_proxy
+        .call::<_, _, ()>("SetRepeat", &("one",))
+        .unwrap();
+    assert_eq!(recv_cmd(&rx), Command::SetRepeat(RepeatMode::One));
+    control_proxy
+        .call::<_, _, ()>("SetRepeat", &(" ALL ",))
+        .unwrap();
+    assert_eq!(recv_cmd(&rx), Command::SetRepeat(RepeatMode::All));
+    control_proxy
+        .call::<_, _, ()>("SetRepeat", &("off",))
+        .unwrap();
+    assert_eq!(recv_cmd(&rx), Command::SetRepeat(RepeatMode::Off));
+    assert!(
+        control_proxy
+            .call::<_, _, ()>("SetRepeat", &("invalid",))
+            .is_err()
+    );
 }
 
 #[test]
