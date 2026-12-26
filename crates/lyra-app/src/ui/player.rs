@@ -10,7 +10,7 @@ use rune::{
     col, el, memo, row, text,
 };
 
-use crate::app::{LibTab, Lyra, Page, Panel, PlaybarStyle};
+use crate::app::{LibTab, Lyra, Page, Panel, PlaybarStyle, QueueTab};
 use crate::icons;
 use crate::queue::Repeat;
 use crate::theme::{self, Theme};
@@ -202,7 +202,11 @@ pub(super) fn drawer_body(
             super::lyrics::drawer(s, (w - 2.0 * super::lyrics::DRAWER_PAD_X).max(120.0), t),
         ),
         _ => (
-            "Playing next",
+            if s.queue_tab == QueueTab::History {
+                "History"
+            } else {
+                "Playing next"
+            },
             playing_next_list(s, (w - 24.0).max(160.0), t, false),
         ),
     };
@@ -1484,6 +1488,204 @@ const QUEUE_GAP: f32 = 2.0;
 const QUEUE_STRIDE: f32 = QUEUE_ROW_HEIGHT + QUEUE_GAP;
 const QUEUE_LIMIT: usize = 30;
 
+fn queue_tab_switcher(s: &Lyra, t: Theme, on_dark: bool) -> El {
+    let track_bg = if on_dark {
+        Color::WHITE.alpha(0.09)
+    } else {
+        t.control
+    };
+    let active_bg = if on_dark {
+        Color::WHITE.alpha(0.20)
+    } else {
+        t.seg_active
+    };
+    let active_fg = if on_dark { Color::WHITE } else { t.text };
+    let idle_fg = if on_dark {
+        Color::WHITE.alpha(0.65)
+    } else {
+        t.text2
+    };
+    let tab = |key: &str, label: &str, target: QueueTab| {
+        let on = s.queue_tab == target;
+        let mut btn = el()
+            .key(key)
+            .grow(1.0)
+            .h_full()
+            .radius(13.0)
+            .center()
+            .role("tab")
+            .label(label)
+            .checked(on)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .motion(theme::SNAP)
+            .on_press(move |s: &mut Lyra| s.queue_tab = target)
+            .child(
+                text(label)
+                    .font(if on {
+                        theme::SMALL_STRONG
+                    } else {
+                        theme::SMALL
+                    })
+                    .color(if on { active_fg } else { idle_fg }),
+            );
+        if on {
+            btn = btn.fill(active_bg);
+        } else {
+            btn = btn.hover(if on_dark {
+                Color::WHITE.alpha(0.06)
+            } else {
+                t.hover
+            });
+        }
+        btn
+    };
+    row()
+        .key("queue-tab-bar")
+        .w_full()
+        .h(30.0)
+        .padding(2.0)
+        .gap(2.0)
+        .radius(15.0)
+        .fill(track_bg)
+        .child(tab("queue-tab-upnext", "Playing Next", QueueTab::UpNext))
+        .child(tab("queue-tab-history", "History", QueueTab::History))
+}
+
+fn playing_history_rows(s: &Lyra, w: f32, t: Theme, on_dark: bool, mut c: El) -> El {
+    let hdr_color = if on_dark {
+        Color::WHITE.alpha(0.55)
+    } else {
+        t.text3
+    };
+    let (title_c, sub_c, time_c, hover_c, press_c, sep_c) = if on_dark {
+        (
+            Color::WHITE.alpha(0.92),
+            Color::WHITE.alpha(0.60),
+            Color::WHITE.alpha(0.45),
+            Color::WHITE.alpha(0.08),
+            Color::WHITE.alpha(0.16),
+            Color::WHITE.alpha(0.08),
+        )
+    } else {
+        (t.text, t.text2, t.text3, t.hover, t.press, t.sep_subtle)
+    };
+    let entries = s.playback_session.history();
+    let (btn_ink, btn_fill) = if on_dark {
+        (Color::WHITE.alpha(0.9), Color::WHITE.alpha(0.12))
+    } else {
+        (t.text2, t.control)
+    };
+    c = c.child(
+        row()
+            .w_full()
+            .center_y()
+            .pl(8.0)
+            .pr(4.0)
+            .pt(6.0)
+            .pb(6.0)
+            .child(
+                text("Recently played")
+                    .font(theme::SIDEBAR_SECTION)
+                    .color(hdr_color)
+                    .grow(1.0),
+            )
+            .child_opt((!entries.is_empty()).then(|| {
+                el().key("clear-history")
+                    .role("button")
+                    .label("Clear History")
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .px(11.0)
+                    .h(26.0)
+                    .center()
+                    .radius(13.0)
+                    .fill(btn_fill)
+                    .hover(t.hover)
+                    .press(t.press)
+                    .press_scale(0.96)
+                    .motion(theme::SNAP)
+                    .child(text("Clear").font(theme::SMALL).color(btn_ink))
+                    .on_press(|s: &mut Lyra| s.clear_play_history())
+            })),
+    );
+    if entries.is_empty() {
+        return c.child(if on_dark {
+            kit::dark_empty_state(
+                None,
+                "No playing history",
+                "Songs you play will appear here.",
+            )
+            .w_full()
+            .py(48.0)
+        } else {
+            kit::empty_state(
+                "history-empty",
+                &icons::CLOCK,
+                "No playing history",
+                "Songs you play will appear here.",
+                t,
+            )
+        });
+    }
+    let now_unix = crate::recommend::now_unix_secs();
+    for (idx, entry) in entries.iter().enumerate() {
+        let tr = &entry.track;
+        let when = crate::playback_session::format_relative_time(entry.played_at, now_unix);
+        let right_label = if when.is_empty() {
+            theme::fmt_time(tr.duration_ms)
+        } else {
+            when
+        };
+        let row_el = row()
+            .key(format!("hist-row-{idx}-{}", tr.id))
+            .w(w)
+            .h(QUEUE_ROW_HEIGHT)
+            .px(8.0)
+            .gap(10.0)
+            .center_y()
+            .radius(6.0)
+            .hover(hover_c)
+            .press(press_c)
+            .role("button")
+            .label(tr.title.as_str())
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Lyra| s.play_history_track(idx))
+            .child(
+                el().pin(Some(8.0), None, Some(8.0), Some(0.0))
+                    .h(t.hair)
+                    .fill(sep_c)
+                    .a11y_hidden(),
+            )
+            .child(kit::thumb(s, tr, 36.0, t))
+            .child(
+                flex_col()
+                    .gap(1.0)
+                    .child(kit::label_trunc(
+                        tr.title.as_str(),
+                        theme::CARD_TITLE,
+                        title_c,
+                    ))
+                    .child(kit::label_trunc(tr.artist.as_str(), theme::SMALL, sub_c)),
+            )
+            .child(text(right_label).font(theme::NUM_TINY).color(time_c))
+            .child(menu::more_button(
+                format!("history-more-{idx}"),
+                "Song options",
+                26.0,
+                MenuTarget::Track {
+                    track: Box::new(tr.clone()),
+                    playlist: None,
+                },
+                sub_c,
+                t,
+            ));
+        c = c.child(row_el);
+    }
+    c
+}
+
 pub(super) fn playing_next_list(s: &Lyra, w: f32, t: Theme, on_dark: bool) -> El {
     let hdr_color = if on_dark {
         Color::WHITE.alpha(0.55)
@@ -1496,7 +1698,11 @@ pub(super) fn playing_next_list(s: &Lyra, w: f32, t: Theme, on_dark: bool) -> El
         .px(12.0)
         .pt(12.0)
         .pb(20.0)
-        .gap(QUEUE_GAP);
+        .gap(QUEUE_GAP)
+        .child(el().w_full().pb(8.0).child(queue_tab_switcher(s, t, on_dark)));
+    if s.queue_tab == QueueTab::History {
+        return playing_history_rows(s, w, t, on_dark, c);
+    }
     let mut header = row().w_full().center_y().pl(8.0).pb(6.0).child(
         text(if s.now.is_some() {
             "Now playing"
@@ -3247,5 +3453,84 @@ mod tests {
         rt.click("mute");
         rt.frame(0.1);
         assert_eq!(rt.state.volume, 0.6);
+    }
+
+    #[test]
+    fn queue_drawer_history_tab_lists_plays_replays_on_click_and_clears() {
+        let mut app = Lyra::new(Backend::mock(), Saved::default());
+        app.sync = true;
+        app.boot();
+        app.load_album("album-0");
+        app.play_album("album-0", crate::queue::Start::Track(0));
+        let first_id = app.now.as_ref().unwrap().id.clone();
+        app.next();
+        let second_id = app.now.as_ref().unwrap().id.clone();
+        assert_ne!(first_id, second_id);
+        app.panel = Panel::Queue;
+
+        let mut rt = Runtime::new(app, crate::ui::view, (1440.0, 900.0), Env::default());
+        rt.frame(0.0);
+        assert!(rt.find("queue-tab-upnext").is_some());
+        assert!(rt.find("queue-tab-history").is_some());
+
+        // Switch to History tab: newest played (second) is index 0, first is index 1.
+        rt.click("queue-tab-history");
+        rt.frame(0.1);
+        assert_eq!(rt.state.queue_tab, QueueTab::History);
+        let first_row_key = format!("hist-row-1-{first_id}");
+        assert!(rt.find(&format!("hist-row-0-{second_id}")).is_some());
+        assert!(rt.find(&first_row_key).is_some());
+
+        // Clicking an older history row plays it immediately and moves it to top of history.
+        rt.click(&first_row_key);
+        rt.frame(0.1);
+        assert_eq!(rt.state.now.as_ref().unwrap().id, first_id);
+        assert_eq!(rt.state.playback_session.history()[0].track.id, first_id);
+
+        // Clearing history empties the list and shows the empty state.
+        rt.click("clear-history");
+        rt.frame(0.1);
+        assert!(rt.state.playback_session.history().is_empty());
+        assert!(rt.find("history-empty").is_some());
+    }
+
+    #[test]
+    fn restored_playback_session_preserves_last_track_position_and_resumes_on_play() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("playback-session.json");
+
+        // Session 1: play an album, advance, seek to 45s, and flush on quit.
+        let mut s1 = Lyra::new(Backend::mock(), Saved::default());
+        s1.sync = true;
+        s1.playback_session = crate::playback_session::PlaybackSession::load_from(path.clone());
+        s1.boot();
+        s1.load_album("album-0");
+        s1.play_album("album-0", crate::queue::Start::Track(1));
+        let expected_id = s1.now.as_ref().unwrap().id.clone();
+        s1.seek_ms(45_000.0);
+        s1.snapshot_session_state();
+        s1.playback_session.flush();
+
+        // Session 2: restore from disk — starts paused at 45s with history intact.
+        let mut s2 = Lyra::new(Backend::mock(), Saved::default());
+        s2.sync = true;
+        s2.playback_session = crate::playback_session::PlaybackSession::load_from(path);
+        s2.restore_playback_session();
+        assert!(s2.restored_session);
+        assert_eq!(s2.status.state, lyra_core::PlayerState::Paused);
+        assert_eq!(s2.now.as_ref().unwrap().id, expected_id);
+        assert_eq!(s2.status.position.as_millis(), 45_000);
+        assert_eq!(s2.playback_session.history()[0].track.id, expected_id);
+
+        // Seeking while paused on a restored session updates the pending resume spot.
+        s2.seek_ms(62_000.0);
+        assert!(s2.restored_session);
+        assert_eq!(s2.status.position.as_millis(), 62_000);
+
+        // Pressing Play opens the stream at the restored/scrubbed spot and starts playing.
+        s2.toggle_play();
+        assert!(!s2.restored_session);
+        assert!(s2.is_playing());
+        assert!((s2.progress.position_ms(s2.clock) - 62_000.0).abs() < 100.0);
     }
 }

@@ -114,6 +114,14 @@ pub enum Panel {
     Queue,
 }
 
+/// Active tab inside the Playing Next / History drawer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QueueTab {
+    #[default]
+    UpNext,
+    History,
+}
+
 #[derive(Clone, Debug, Default)]
 pub enum Load<T> {
     #[default]
@@ -422,6 +430,12 @@ pub struct Lyra {
     pub reveal_current: bool,
     pub fs_panel: Panel,
     pub panel: Panel,
+    pub queue_tab: QueueTab,
+    pub playback_session: crate::playback_session::PlaybackSession,
+    /// True after restoring the last playing track on startup until audio playback is actually opened.
+    pub restored_session: bool,
+    session_save_at: Option<f64>,
+    last_session_pos_save: f64,
     pub lyrics: HashMap<String, Load<Lyrics>>,
     /// Least recently played lyric ids. The cap evicts from the front.
     lyric_order: VecDeque<String>,
@@ -569,6 +583,11 @@ impl Lyra {
         } else {
             crate::play_stats::PlayStats::load_default()
         };
+        let playback_session = if be.mock || rune::is_headless() {
+            crate::playback_session::PlaybackSession::in_memory()
+        } else {
+            crate::playback_session::PlaybackSession::load_default()
+        };
         let (smart_playlists, smart_playlist_path) = if be.mock || rune::is_headless() {
             (crate::smart_playlist::default_smart_playlists(), None)
         } else {
@@ -592,7 +611,7 @@ impl Lyra {
             crate::theme::Accent::Custom(rgb) => crate::theme::format_accent_hex(rgb),
             _ => String::new(),
         };
-        Lyra {
+        let mut app = Lyra {
             home: loaded.home,
             lib_albums: loaded.albums,
             lib_songs: loaded.songs,
@@ -743,6 +762,11 @@ impl Lyra {
             reveal_current: false,
             fs_panel: Panel::Lyrics,
             panel: Panel::None,
+            queue_tab: QueueTab::UpNext,
+            playback_session,
+            restored_session: false,
+            session_save_at: None,
+            last_session_pos_save: 0.0,
             lyrics: HashMap::new(),
             lyric_order: VecDeque::new(),
             lyric_line: None,
@@ -827,7 +851,9 @@ impl Lyra {
             last_window_title: "Lyra".into(),
             tray: None,
             update: updates::UpdateState::default(),
-        }
+        };
+        app.restore_playback_session();
+        app
     }
 
     /// Current streaming preference combining stereo quality, Dolby Atmos, and Spatial Audio.
@@ -1334,6 +1360,14 @@ impl Lyra {
             self.restore_audio_prefs();
         }
         self.prefetch_startup_art();
+        if let Some(track) = self.now.clone() {
+            self.want_art(track.artwork.as_ref(), crate::art::THUMB);
+            self.want_art(track.artwork.as_ref(), crate::art::SMALL);
+            if self.fullscreen || self.mini.active {
+                self.want_art(track.artwork.as_ref(), crate::art::LARGE);
+            }
+            self.sync_mpris();
+        }
         self.boot_downloads();
         self.restore_account();
         self.boot_scrobble();

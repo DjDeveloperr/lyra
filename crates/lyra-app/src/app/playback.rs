@@ -12,6 +12,10 @@ use crate::ui::menu::MenuTarget;
 
 /// Status polls that fail in a row before the transport is shown as stopped.
 const STATUS_FAILURES: u8 = 3;
+/// Debounce window before writing updated playback session state to disk.
+const SESSION_DEBOUNCE_SECS: f64 = 0.8;
+/// Periodic checkpoint cadence while playing so crashes still preserve position.
+const SESSION_PERIODIC_SAVE_SECS: f64 = 15.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TransitionOutcome {
@@ -65,7 +69,98 @@ impl Lyra {
         }
     }
 
+    pub(crate) fn restore_playback_session(&mut self) {
+        let Some(snap) = self.playback_session.queue().cloned() else {
+            return;
+        };
+        if !self.queue.restore(snap) {
+            return;
+        }
+        let Some(track) = self.queue.current().cloned() else {
+            return;
+        };
+        let dur_ms = track.duration_ms;
+        let raw_pos = self.playback_session.position_ms();
+        let pos_ms = if dur_ms > 0 {
+            if raw_pos + 1_000 >= dur_ms {
+                0
+            } else {
+                raw_pos.min(dur_ms)
+            }
+        } else {
+            raw_pos
+        };
+        self.status = PlayerStatus {
+            state: PlayerState::Paused,
+            position: Duration::from_millis(pos_ms),
+            duration: Duration::from_millis(dur_ms),
+            track_id: Some(track.id.clone()),
+            ..Default::default()
+        };
+        self.progress.sync(pos_ms as f64, dur_ms as f64, false, 0.0);
+        self.now = Some(track);
+        self.restored_session = true;
+    }
+
+    pub(crate) fn snapshot_session_state(&mut self) {
+        let queue_snap = self.queue.snapshot();
+        let pos_ms = if queue_snap.is_some() {
+            self.progress.position_ms(self.clock).max(0.0) as u64
+        } else {
+            0
+        };
+        self.playback_session.update_playback(queue_snap, pos_ms);
+    }
+
+    pub(super) fn save_session_soon(&mut self) {
+        self.snapshot_session_state();
+        if self.sync {
+            return;
+        }
+        self.session_save_at = Some(self.clock + SESSION_DEBOUNCE_SECS);
+    }
+
+    fn tick_session(&mut self, t: f64, tx: &mut Tx) {
+        let Some(at) = self.session_save_at else {
+            return;
+        };
+        if t < at {
+            tx.wake_after(Duration::from_secs_f64((at - t).max(0.05)));
+            return;
+        }
+        self.session_save_at = None;
+        self.snapshot_session_state();
+        if !self.sync
+            && let Some((path, store, epoch)) = self.playback_session.take_background_save()
+        {
+            let _ = rune::task::spawn("save playback session", move || {
+                crate::playback_session::write_background_snapshot(&path, &store, epoch);
+            });
+        }
+    }
+
+    pub fn play_history_track(&mut self, index: usize) {
+        let Some(track) = self
+            .playback_session
+            .history()
+            .get(index)
+            .map(|entry| entry.track.clone())
+        else {
+            return;
+        };
+        self.play_tracks(vec![track], Start::Track(0));
+    }
+
+    pub fn clear_play_history(&mut self) {
+        self.playback_session.clear_history();
+        self.save_session_soon();
+    }
+
     pub(crate) fn close_history(&mut self) {
+        self.snapshot_session_state();
+        if !self.sync {
+            self.playback_session.flush();
+        }
         self.flush_prefs();
         self.flush_recommender();
         self.flush_play_stats();
@@ -331,7 +426,12 @@ impl Lyra {
         let Some(mut track) = self.queue.current().cloned() else {
             return;
         };
+        self.restored_session = false;
         self.apply_cached_track_ids(&mut track);
+        if !self.queue.is_live_station() {
+            self.playback_session
+                .record_history(&track, crate::recommend::now_unix_secs());
+        }
         let pref = self.playback_pref();
         self.lossless_upgrade_pending = !self.lossless_active()
             && pref.wants_enhanced()
@@ -376,6 +476,7 @@ impl Lyra {
             self.want_art(track.artwork.as_ref(), crate::art::LARGE);
         }
         self.sync_mpris();
+        self.save_session_soon();
     }
 
     /// Applies the answer from `play()`. A pause or seek that landed while the session was
@@ -523,8 +624,14 @@ impl Lyra {
             PlayerState::Playing | PlayerState::Loading => {
                 self.set_transport_running(false);
                 self.spawn("pause", |be| be.playback.pause(), |_, _| false);
+                self.save_session_soon();
             }
             PlayerState::Paused => {
+                if self.restored_session {
+                    let pos = self.progress.position_ms(self.clock).max(0.0) as u64;
+                    self.open_current_at(pos);
+                    return;
+                }
                 self.status.disconnected_output = None;
                 self.last_status = self.clock;
                 self.set_transport_running(true);
@@ -532,6 +639,7 @@ impl Lyra {
                 if let Some(track) = self.now.clone() {
                     self.lastfm_now_playing(&track);
                 }
+                self.save_session_soon();
             }
             PlayerState::Ended => {
                 let pos = self.progress.position_ms(self.clock);
@@ -629,6 +737,7 @@ impl Lyra {
         self.recommendations.cleared = true;
         self.prefetch();
         self.sync_mpris();
+        self.save_session_soon();
     }
 
     fn set_transport_running(&mut self, running: bool) {
@@ -703,12 +812,19 @@ impl Lyra {
         self.lyric_line = self.lyric_index(ms);
         self.lyric_fill_ms = self.lyric_fill(ms, false).0;
         self.lyric_scroll_pending = true;
+        if self.restored_session {
+            self.progress.clear_seek_pin();
+            self.sync_mpris();
+            self.save_session_soon();
+            return;
+        }
         let seek_to = ms as u64;
         self.send_seek(seek_to);
         if resume_from_end {
             self.spawn("resume", |be| be.playback.resume(), |_, _| false);
         }
         self.sync_mpris();
+        self.save_session_soon();
     }
 
     /// A seek reopens the stream, which can fail like `play` does. Nothing else reports that.
@@ -873,6 +989,7 @@ impl Lyra {
     }
 
     pub fn stop_playback(&mut self) {
+        self.restored_session = false;
         self.finish_history(EndReason::Stop);
         // Drop in-flight status and play callbacks so Stop cannot be undone by a late poll.
         self.play_seq += 1;
@@ -890,12 +1007,14 @@ impl Lyra {
         self.ended_handled = false;
         self.spawn("stop", |be| be.playback.stop(), |_, _| false);
         self.sync_mpris();
+        self.save_session_soon();
     }
 
     fn after_queue_change(&mut self) {
         self.refill_recommendations();
         self.prefetch();
         self.sync_mpris();
+        self.save_session_soon();
     }
 
     pub fn toggle_shuffle(&mut self) {
@@ -990,6 +1109,10 @@ impl Lyra {
         if self.now.is_some() {
             let playing = self.status.state == PlayerState::Playing;
             let loading = self.status.state == PlayerState::Loading;
+            if playing && t - self.last_session_pos_save >= SESSION_PERIODIC_SAVE_SECS {
+                self.last_session_pos_save = t;
+                self.save_session_soon();
+            }
             let poll_active = playing || loading;
             let interval = if loading || self.be.mock { 0.25 } else { 1.0 };
             let poll_due = self.status_wake || (poll_active && t - self.last_status >= interval);
@@ -997,6 +1120,7 @@ impl Lyra {
                 self.poll_status(t);
             }
             self.progress.tick(t);
+            self.tick_session(t, tx);
             if !self.lyrics_on_screen() {
                 // Hidden line changes need no view commits. Recompute from the
                 // current playhead when the lyrics panel opens again.
@@ -1039,6 +1163,8 @@ impl Lyra {
                     .unwrap_or(Duration::from_secs(1));
                 tx.wake_after(wake);
             }
+        } else {
+            self.tick_session(t, tx);
         }
         changed
     }
@@ -1079,6 +1205,10 @@ impl Lyra {
     }
 
     fn poll_status(&mut self, t: f64) {
+        if self.restored_session {
+            self.status_wake = false;
+            return;
+        }
         self.status_wake = false;
         self.last_status = t;
         self.status_in_flight = true;
@@ -1183,6 +1313,7 @@ impl Lyra {
     }
 
     fn apply_seamless_track(&mut self, st: &PlayerStatus, prev: Option<Track>, mut track: Track) {
+        self.restored_session = false;
         self.last_transition_seq = Some(st.transition_seq);
         self.reopened_at = None;
         self.last_prefetched_ids.clear();
@@ -1193,6 +1324,9 @@ impl Lyra {
             self.note_playback_outcome(&prev_track, listened_ms, false);
         }
         self.apply_cached_track_ids(&mut track);
+        self.playback_session
+            .record_history(&track, crate::recommend::now_unix_secs());
+        self.save_session_soon();
         self.ended_handled = false;
         self.status_failures = 0;
         self.lyric_line = None;

@@ -30,6 +30,7 @@ mod keep_awake;
 mod keys;
 mod notify;
 mod play_stats;
+mod playback_session;
 mod progress;
 mod queue;
 mod recommend;

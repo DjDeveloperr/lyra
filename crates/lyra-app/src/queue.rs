@@ -2,17 +2,45 @@
 
 use crate::station::StationSession;
 use lyra_core::Track;
+use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::hash::{BuildHasher, RandomState};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Repeat {
     #[default]
     Off,
     All,
     One,
+}
+
+/// Serializable snapshot of the active playback queue for restoring across launches.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QueueSnapshot {
+    pub tracks: Vec<Track>,
+    pub order: Vec<usize>,
+    pub pos: Option<usize>,
+    pub manual_end: usize,
+    pub suggested: Vec<Track>,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+}
+
+impl Default for QueueSnapshot {
+    fn default() -> Self {
+        Self {
+            tracks: Vec::new(),
+            order: Vec::new(),
+            pos: None,
+            manual_end: 0,
+            suggested: Vec::new(),
+            shuffle: false,
+            repeat: Repeat::Off,
+        }
+    }
 }
 
 impl Repeat {
@@ -95,6 +123,99 @@ impl Queue {
     pub fn clear(&mut self) {
         self.station = None;
         self.replace_tracks(Vec::new(), None);
+    }
+
+    /// Captures a bounded serializable snapshot around the active play cursor so restarts
+    /// restore the last playing song, its queue, shuffle, and repeat without bloating disk.
+    pub fn snapshot(&self) -> Option<QueueSnapshot> {
+        if self.is_live_station() {
+            return None;
+        }
+        let pos = self.pos?;
+        if pos >= self.order.len() {
+            return None;
+        }
+        const MAX_BACK: usize = 40;
+        const MAX_FORWARD: usize = 160;
+        const MAX_SUGGESTED: usize = 30;
+
+        let win_start = pos.saturating_sub(MAX_BACK);
+        let win_end = (pos + MAX_FORWARD).min(self.order.len());
+        let slice = &self.order[win_start..win_end];
+
+        let mut remap: Vec<Option<usize>> = vec![None; self.tracks.len()];
+        let mut tracks = Vec::new();
+        let mut order = Vec::with_capacity(slice.len());
+        for &old_idx in slice {
+            let Some(tr) = self.tracks.get(old_idx) else {
+                continue;
+            };
+            let new_idx = match remap[old_idx] {
+                Some(idx) => idx,
+                None => {
+                    let idx = tracks.len();
+                    tracks.push(tr.clone());
+                    remap[old_idx] = Some(idx);
+                    idx
+                }
+            };
+            order.push(new_idx);
+        }
+        if order.is_empty() {
+            return None;
+        }
+        let new_pos = pos - win_start;
+        if new_pos >= order.len() {
+            return None;
+        }
+        let manual_end = self.manual_end.saturating_sub(win_start).min(order.len());
+        let suggested = self
+            .suggested
+            .iter()
+            .take(MAX_SUGGESTED)
+            .cloned()
+            .collect();
+        Some(QueueSnapshot {
+            tracks,
+            order,
+            pos: Some(new_pos),
+            manual_end,
+            suggested,
+            shuffle: self.shuffle,
+            repeat: self.repeat,
+        })
+    }
+
+    /// Restores a persisted [`QueueSnapshot`]. Returns `false` if the snapshot has no valid
+    /// playable current track, leaving the queue untouched.
+    pub fn restore(&mut self, snap: QueueSnapshot) -> bool {
+        let Some(pos) = snap.pos else {
+            return false;
+        };
+        if pos >= snap.order.len() {
+            return false;
+        }
+        if snap
+            .order
+            .iter()
+            .any(|&idx| snap.tracks.get(idx).is_none_or(|t| !t.playable()))
+        {
+            return false;
+        }
+        self.station = None;
+        self.user_queued = vec![false; snap.tracks.len()];
+        self.tracks = snap.tracks;
+        self.order = snap.order;
+        self.pos = Some(pos);
+        self.manual_end = snap.manual_end.min(self.order.len());
+        self.suggested = snap
+            .suggested
+            .into_iter()
+            .filter(|t| t.playable() && !t.id.trim().is_empty())
+            .collect();
+        self.shuffle = snap.shuffle;
+        self.repeat = snap.repeat;
+        self.current().is_some()
     }
 
     pub fn clear_upcoming(&mut self) {
