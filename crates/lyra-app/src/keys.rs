@@ -104,6 +104,15 @@ pub fn on_key(s: &mut Lyra, e: &KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         Key::Text(t)
+            if t.eq_ignore_ascii_case("l")
+                && e.mods.shift
+                && !ctrl
+                && !e.mods.alt
+                && !s.has_open_modal() =>
+        {
+            s.toggle_lyrics_overlay();
+        }
+        Key::Text(t)
             if t.eq_ignore_ascii_case("l") && !ctrl && !e.mods.alt && !s.has_open_modal() =>
         {
             s.toggle_lyrics(tx);

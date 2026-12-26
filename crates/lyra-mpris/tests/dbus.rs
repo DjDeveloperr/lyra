@@ -584,6 +584,12 @@ fn dbus_lyra_control_interface_roundtrip() {
             .call::<_, _, ()>("SetRepeat", &("invalid",))
             .is_err()
     );
+
+    // ToggleLyricsOverlay delivers Command::ToggleLyricsOverlay.
+    control_proxy
+        .call::<_, _, ()>("ToggleLyricsOverlay", &())
+        .unwrap();
+    assert_eq!(recv_cmd(&rx), Command::ToggleLyricsOverlay);
 }
 
 #[test]

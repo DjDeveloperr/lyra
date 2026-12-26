@@ -457,7 +457,9 @@ impl Lyra {
         self.lyric_glide = None;
         self.lyric_hand.clear();
         self.lyric_was_held = false;
-        self.lyric_scroll_pending = true;
+        self.lyrics_overlay.hand.clear();
+        self.lyrics_overlay.was_held = false;
+        self.mark_lyrics_scroll_pending();
         self.now = Some(track.clone());
         let playing = track.clone();
         self.choose_volume();
@@ -811,7 +813,7 @@ impl Lyra {
         self.lyric_glide = None;
         self.lyric_line = self.lyric_index(ms);
         self.lyric_fill_ms = self.lyric_fill(ms, false).0;
-        self.lyric_scroll_pending = true;
+        self.mark_lyrics_scroll_pending();
         if self.restored_session {
             self.progress.clear_seek_pin();
             self.sync_mpris();
@@ -1144,7 +1146,7 @@ impl Lyra {
             if line != self.lyric_line {
                 self.lyric_line = line;
                 changed = true;
-                self.lyric_scroll_pending = true;
+                self.mark_lyrics_scroll_pending();
             }
             changed |= self.update_lyric_glide(pos, playing, tx);
             let held = self.lyric_hand.held(t);
@@ -1172,6 +1174,60 @@ impl Lyra {
             }
         } else {
             self.tick_session(t, tx);
+        }
+        changed
+    }
+
+    /// Per-frame poll for the floating transparent lyrics overlay window. Keeps playback
+    /// clock, status polling, word sweeps, and the overlay's own scroller alive even when
+    /// the main Lyra window is hidden on another workspace.
+    pub fn tick_lyrics_overlay(&mut self, t: f64, tx: &mut Tx) -> bool {
+        if !self.lyrics_overlay.open {
+            return false;
+        }
+        self.clock = t;
+        let mut changed = std::mem::take(&mut self.dirty);
+        if self.now.is_some() {
+            let playing = self.status.state == PlayerState::Playing;
+            let loading = self.status.state == PlayerState::Loading;
+            let poll_active = playing || loading;
+            let interval = if loading || self.be.mock { 0.25 } else { 1.0 };
+            let poll_due = self.status_wake || (poll_active && t - self.last_status >= interval);
+            if poll_due && !self.sync && !self.status_in_flight {
+                self.poll_status(t);
+            }
+            self.progress.tick(t);
+            let pos = self.progress.position_ms(t);
+            let line = self.lyric_index(pos);
+            if line != self.lyric_line {
+                self.lyric_line = line;
+                changed = true;
+                self.mark_lyrics_scroll_pending();
+            }
+            changed |= self.update_lyric_glide(pos, playing, tx);
+            let held = self.lyrics_overlay.hand.held(t);
+            let release = self.lyrics_overlay.was_held && !held;
+            self.lyrics_overlay.was_held = held;
+            if held {
+                if playing || self.lyrics_overlay.scroll_pending {
+                    tx.wake_after(Duration::from_millis(200));
+                }
+            } else if release || self.lyrics_overlay.scroll_pending {
+                self.follow_overlay_lyrics(tx);
+            }
+            let (fill, lyric_wake) = self.lyric_fill(pos, playing);
+            if fill != self.lyric_fill_ms {
+                self.lyric_fill_ms = fill;
+                changed = true;
+            }
+            if poll_active {
+                let wake = lyric_wake
+                    .into_iter()
+                    .chain(self.playing_wake(t, interval))
+                    .min()
+                    .unwrap_or(Duration::from_secs(1));
+                tx.wake_after(wake);
+            }
         }
         changed
     }
@@ -1340,7 +1396,9 @@ impl Lyra {
         self.lyric_glide = None;
         self.lyric_hand.clear();
         self.lyric_was_held = false;
-        self.lyric_scroll_pending = true;
+        self.lyrics_overlay.hand.clear();
+        self.lyrics_overlay.was_held = false;
+        self.mark_lyrics_scroll_pending();
         self.now = Some(track.clone());
         let pos = st.position.as_millis() as f64;
         let dur = if st.duration.is_zero() {

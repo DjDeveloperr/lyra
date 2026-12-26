@@ -173,6 +173,8 @@ pub enum Command {
     SetShuffle(bool),
     /// Set queue repeat mode (`org.lyra.Control.SetRepeat`).
     SetRepeat(RepeatMode),
+    /// Toggle the floating transparent lyrics overlay window (`org.lyra.Control.ToggleLyricsOverlay`).
+    ToggleLyricsOverlay,
     /// Start playback of a track by catalog/library ID (`org.lyra.Control.PlayTrack`).
     PlayTrack(String),
     /// Start playback of a list of tracks by catalog/library IDs beginning at `start`

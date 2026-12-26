@@ -46,11 +46,15 @@ fn glide_at(ly: &Lyrics, current: usize, pos: f64) -> Option<Glide> {
 }
 
 impl Lyra {
+    pub(super) fn mark_lyrics_scroll_pending(&mut self) {
+        self.lyric_scroll_pending = true;
+        self.lyrics_overlay.scroll_pending = true;
+    }
+
     pub(super) fn update_lyric_glide(&mut self, pos: f64, playing: bool, tx: &mut Tx) -> bool {
-        let next = if !self.reduce_motion
-            && self.lyrics_on_screen()
-            && !self.lyric_hand.held(self.clock)
-        {
+        let any_following = !self.lyric_hand.held(self.clock)
+            || (self.lyrics_overlay.open && !self.lyrics_overlay.hand.held(self.clock));
+        let next = if !self.reduce_motion && self.lyrics_on_screen() && any_following {
             self.lyric_line
                 .and_then(|i| glide_at(self.current_lyrics()?, i, pos))
         } else {
@@ -63,7 +67,7 @@ impl Lyra {
             return false;
         }
         self.lyric_glide = next;
-        self.lyric_scroll_pending = true;
+        self.mark_lyrics_scroll_pending();
         true
     }
 
@@ -97,13 +101,14 @@ impl Lyra {
     }
 
     pub(super) fn lyrics_on_screen(&self) -> bool {
-        if self.mini.active {
-            self.mini.panel == Panel::Lyrics
-        } else if self.fullscreen {
-            self.fs_panel == Panel::Lyrics
-        } else {
-            self.panel == Panel::Lyrics
-        }
+        self.lyrics_overlay.open
+            || if self.mini.active {
+                self.mini.panel == Panel::Lyrics
+            } else if self.fullscreen {
+                self.fs_panel == Panel::Lyrics
+            } else {
+                self.panel == Panel::Lyrics
+            }
     }
 
     pub fn open_fullscreen(&mut self) {
@@ -247,6 +252,48 @@ impl Lyra {
         self.drawer_lyric_h = h;
         self.lyric_scroll_pending = true;
         self.follow_lyrics(tx);
+    }
+
+    /// The floating transparent lyrics overlay viewport changed size. Follow once known.
+    pub fn note_overlay_lyric_box(&mut self, w: f32, h: f32, tx: &mut Tx) {
+        if (self.lyrics_overlay.w - w).abs() < 0.5 && (self.lyrics_overlay.h - h).abs() < 0.5 {
+            tx.live_only();
+            return;
+        }
+        self.lyrics_overlay.w = w;
+        self.lyrics_overlay.h = h;
+        self.lyrics_overlay.scroll_pending = true;
+        self.follow_overlay_lyrics(tx);
+    }
+
+    pub fn follow_overlay_lyrics(&mut self, tx: &mut Tx) {
+        if self.lyrics_overlay.hand.held(self.clock) {
+            self.lyrics_overlay.scroll_pending = true;
+            return;
+        }
+        use crate::ui::lyrics as ly;
+        if self.lyrics_overlay.w < 1.0 || self.lyrics_overlay.h < 1.0 {
+            return;
+        }
+        let (Some(i), Some(lyrics)) = (self.lyric_line, self.current_lyrics()) else {
+            self.lyrics_overlay.scroll_pending = false;
+            return;
+        };
+        if !lyrics.synced {
+            self.lyrics_overlay.scroll_pending = false;
+            return;
+        }
+        let y = self.lyric_target(i, |n| {
+            ly::fs_scroll_y(
+                lyrics,
+                self.lyrics_overlay.w,
+                self.lyrics_overlay.h,
+                n,
+                self.lyrics_type(),
+            )
+        });
+        self.scroll_lyrics(tx, ly::OVERLAY_SCROLL, y);
+        self.lyrics_overlay.scroll_pending = false;
     }
 
     /// Follow the interpolated line anchor, including during untimed word gaps.

@@ -74,6 +74,10 @@ impl Lyra {
                 self.set_repeat(repeat);
                 self.dirty = true;
             }
+            lyra_mpris::Command::ToggleLyricsOverlay => {
+                self.toggle_lyrics_overlay();
+                self.dirty = true;
+            }
             lyra_mpris::Command::PlayTrack(id) => self.play_tracks_from_control(vec![id], 0),
             lyra_mpris::Command::PlayTracks { track_ids, start } => {
                 self.play_tracks_from_control(track_ids, start);
@@ -317,6 +321,76 @@ impl Lyra {
             if self.mini.active {
                 tx.resize_window(self.mini.target_size());
             }
+        }
+    }
+
+    pub fn open_lyrics_overlay(&mut self) {
+        if self.lyrics_overlay.open {
+            if let Some(wh) = &self.lyrics_overlay.handle {
+                wh.open();
+            }
+            return;
+        }
+        if let Some(track) = self.now.clone() {
+            self.load_lyrics(&track.id);
+        }
+        self.lyrics_overlay.open = true;
+        self.lyrics_overlay.click_through = false;
+        self.lyrics_overlay.hand.clear();
+        self.lyrics_overlay.was_held = false;
+        self.lyrics_overlay.scroll_pending = true;
+        let Some(handle) = &self.handle else {
+            return;
+        };
+        let mut options = rune::WindowOptions::default();
+        options.transparent = true;
+        options.borderless = true;
+        options.always_on_top = true;
+        options.resizable = true;
+        let spec = rune::SharedWindowSpec::new(
+            super::LYRICS_OVERLAY_KEY,
+            super::LYRICS_OVERLAY_TITLE,
+            (560.0, 380.0),
+            crate::ui::lyrics::overlay,
+        )
+        .min_size((300.0, 160.0))
+        .options(options)
+        .color_scheme(rune::ColorScheme::Dark)
+        .open_inactive()
+        .poll(crate::ui::lyrics::poll_overlay)
+        .on_key(crate::ui::lyrics::on_overlay_key)
+        .on_close(|s: &mut Lyra, _| {
+            s.lyrics_overlay.on_closed();
+            s.dirty = true;
+        });
+        let wh = handle.open_shared_window(spec);
+        self.lyrics_overlay.handle = Some(wh);
+    }
+
+    pub fn close_lyrics_overlay(&mut self) {
+        if let Some(wh) = self.lyrics_overlay.handle.take() {
+            wh.close();
+        }
+        self.lyrics_overlay.on_closed();
+    }
+
+    pub fn toggle_lyrics_overlay(&mut self) {
+        if self.lyrics_overlay.open {
+            self.close_lyrics_overlay();
+        } else {
+            self.open_lyrics_overlay();
+        }
+    }
+
+    pub fn toggle_lyrics_overlay_backdrop(&mut self) {
+        self.lyrics_overlay.backdrop = !self.lyrics_overlay.backdrop;
+    }
+
+    pub fn toggle_lyrics_overlay_click_through(&mut self) {
+        let next = !self.lyrics_overlay.click_through;
+        self.lyrics_overlay.click_through = next;
+        if let Some(wh) = &self.lyrics_overlay.handle {
+            let _ = wh.set_click_through(next);
         }
     }
 

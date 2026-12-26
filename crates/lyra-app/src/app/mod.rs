@@ -225,6 +225,52 @@ impl PageLrus {
     }
 }
 
+pub const LYRICS_OVERLAY_KEY: &str = "lyrics-overlay";
+pub const LYRICS_OVERLAY_TITLE: &str = "Lyra Lyrics";
+
+/// State for the floating transparent lyrics overlay secondary window.
+#[derive(Clone)]
+pub struct LyricsOverlayState {
+    pub open: bool,
+    pub backdrop: bool,
+    pub click_through: bool,
+    pub handle: Option<WindowHandle>,
+    pub w: f32,
+    pub h: f32,
+    pub scroll_pending: bool,
+    pub was_held: bool,
+    pub hand: crate::ui::lyrics::HandScroll,
+}
+
+impl Default for LyricsOverlayState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            backdrop: false,
+            click_through: false,
+            handle: None,
+            w: 0.0,
+            h: 0.0,
+            scroll_pending: false,
+            was_held: false,
+            hand: crate::ui::lyrics::HandScroll::new(),
+        }
+    }
+}
+
+impl LyricsOverlayState {
+    pub fn on_closed(&mut self) {
+        self.open = false;
+        self.click_through = false;
+        self.handle = None;
+        self.w = 0.0;
+        self.h = 0.0;
+        self.scroll_pending = false;
+        self.was_held = false;
+        self.hand.clear();
+    }
+}
+
 pub struct Lyra {
     pub be: Backend,
     pub handle: Option<AppHandle<Lyra>>,
@@ -455,6 +501,7 @@ pub struct Lyra {
     drawer_lyric_w: f32,
     drawer_lyric_h: f32,
     pub lyric_hand: crate::ui::lyrics::HandScroll,
+    pub lyrics_overlay: LyricsOverlayState,
     pub art: ArtCache,
     pub(super) art_loader: ArtLoader,
     /// Covers that finished loading since the last poll.
@@ -789,6 +836,7 @@ impl Lyra {
             drawer_lyric_w: 0.0,
             drawer_lyric_h: 0.0,
             lyric_hand: crate::ui::lyrics::HandScroll::new(),
+            lyrics_overlay: LyricsOverlayState::default(),
             art: ArtCache::default(),
             art_loader: ArtLoader::new(saved.offline_mode),
             art_queue: ArtDeliveryQueue::default(),
@@ -915,14 +963,14 @@ impl Lyra {
 
     pub fn set_lyrics_size(&mut self, size: crate::theme::LyricsSize, tx: &mut rune::Tx) {
         self.lyrics_size = size;
-        self.lyric_scroll_pending = true;
+        self.mark_lyrics_scroll_pending();
         self.save_soon();
         self.follow_lyrics(tx);
     }
 
     pub fn set_lyrics_weight(&mut self, weight: crate::theme::LyricsWeight, tx: &mut rune::Tx) {
         self.lyrics_weight = weight;
-        self.lyric_scroll_pending = true;
+        self.mark_lyrics_scroll_pending();
         self.save_soon();
         self.follow_lyrics(tx);
     }
@@ -958,7 +1006,7 @@ impl Lyra {
             return;
         }
         self.lyrics_font = font;
-        self.lyric_scroll_pending = true;
+        self.mark_lyrics_scroll_pending();
         self.save_soon();
     }
 

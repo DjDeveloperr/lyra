@@ -185,6 +185,11 @@ stroke!(
     "expand",
     "M14 4H20V10M10 20H4V14M20 4L13.5 10.5M4 20L10.5 13.5"
 );
+stroke!(
+    POPOUT,
+    "popout",
+    "M14 4.5H19.5V10M19.5 4.5L11.5 12.5M18 13.5V18C18 18.8 17.3 19.5 16.5 19.5H6C5.2 19.5 4.5 18.8 4.5 18V7.5C4.5 6.7 5.2 6 6 6H10.5"
+);
 stroke!(CHECK, "check", "M5 12.5L10 17.5L19 7");
 pub static INFO: Icon = Icon {
     name: "info",

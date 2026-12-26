@@ -41,7 +41,7 @@ const TAHOE_MAX_W: f32 = 980.0;
 const TAHOE_ART_SIDE: f32 = 42.0;
 const TAHOE_ART_R: f32 = 12.0;
 
-static HEART_OUTLINE: Icon = Icon {
+pub(super) static HEART_OUTLINE: Icon = Icon {
     name: "heart-outline",
     view: 24.0,
     body: concat!(
@@ -50,7 +50,7 @@ static HEART_OUTLINE: Icon = Icon {
     ),
 };
 
-static HEART_FILLED: Icon = Icon {
+pub(super) static HEART_FILLED: Icon = Icon {
     name: "heart-filled",
     view: 24.0,
     body: r#"<path d="M12 6.9C11.0 5.0 9.6 4.1 8.0 4.1C5.2 4.1 3.3 6.1 3.3 9.0C3.3 13.9 8.2 17.2 12 20.2C15.8 17.2 20.7 13.9 20.7 9.0C20.7 6.1 18.8 4.1 16.0 4.1C14.4 4.1 13.0 5.0 12 6.9Z" fill="currentColor"/>"#,
@@ -1446,6 +1446,25 @@ pub fn inspector(s: &Lyra, w: f32, trail: f32, t: Theme) -> El {
                             .border_sides([0.0, 0.0, t.hair, 0.0], t.sep_subtle)
                             .child(text(title).font(theme::H3).color(t.text).grow(1.0))
                             .child_opt((s.panel == Panel::Lyrics).then(|| {
+                                let open = s.lyrics_overlay.open;
+                                icon_btn(
+                                    "drawer-lyrics-overlay",
+                                    &icons::POPOUT,
+                                    14.0,
+                                    if open { t.accent_text } else { t.text2 },
+                                    if open {
+                                        "Close floating lyrics"
+                                    } else {
+                                        "Pop out floating lyrics"
+                                    },
+                                    t,
+                                )
+                                .checked(open)
+                                .radius(14.0)
+                                .hover(t.glass.hover)
+                                .on_press(|s: &mut Lyra| s.toggle_lyrics_overlay())
+                            }))
+                            .child_opt((s.panel == Panel::Lyrics).then(|| {
                                 lyrics_options::button(
                                     "lyrics-options",
                                     s,
@@ -2240,13 +2259,43 @@ fn fs_art(s: &Lyra, side: f32, compact: bool, reduced: bool, t: Theme) -> El {
         .motion(theme::GLIDE)
 }
 
+fn fs_favorite_btn(s: &Lyra, tr: &Track) -> El {
+    let fav = s.is_favorite(tr);
+    let track = tr.clone();
+    let accent = Theme::resolve(true, 1.0, s.accent).accent;
+    button_box(
+        "fs-favorite",
+        34.0,
+        34.0,
+        17.0,
+        if fav { "Favourited" } else { "Favourite" },
+    )
+    .checked(fav)
+    .hover(Color::WHITE.alpha(0.12))
+    .press(Color::WHITE.alpha(0.20))
+    .press_scale(0.90)
+    .motion(theme::SNAP)
+    .on_press(move |s: &mut Lyra| s.favorite(&track))
+    .child(ic(
+        if fav { &HEART_FILLED } else { &HEART_OUTLINE },
+        18.0,
+        if fav {
+            accent
+        } else {
+            Color::WHITE.alpha(0.72)
+        },
+    ))
+}
+
 fn fs_meta(s: &Lyra, tr: &Track, compact: bool, t: Theme) -> El {
     let (sub_font, gap) = if compact {
         (theme::BODY, 3.0)
     } else {
         (theme::H3, 4.0)
     };
-    automix::handover(s, col().key("fs-meta"))
+    let can_fav = s.can_favorite(tr);
+    let info = col()
+        .grow(1.0)
         .min_w(0.0)
         .gap(gap)
         .child(kit::title_with_explicit(
@@ -2258,7 +2307,13 @@ fn fs_meta(s: &Lyra, tr: &Track, compact: bool, t: Theme) -> El {
             true,
             t,
         ))
-        .child(fs_subtitle(s, tr, sub_font))
+        .child(fs_subtitle(s, tr, sub_font));
+    automix::handover(s, row().key("fs-meta"))
+        .min_w(0.0)
+        .gap(10.0)
+        .center_y()
+        .child(info)
+        .child_opt(can_fav.then(|| fs_favorite_btn(s, tr)))
 }
 
 const FS_QUALITY_H: f32 = 20.0;
@@ -2494,6 +2549,7 @@ fn fs_top_bar(s: &Lyra, chrome_lead: f32, chrome_trail: f32, t: Theme) -> El {
             s.lyrics_options_open,
             s.sing_along.enabled,
             s.status.sing_along_bypassed,
+            s.lyrics_overlay.open,
         ),
         s.accent,
         t.hair.to_bits(),
@@ -2614,6 +2670,31 @@ fn fs_actions(s: &Lyra, g: &Theme) -> Option<El> {
                     g.accent_text,
                     *g,
                 ))
+            }))
+            .child_opt((s.fs_panel == Panel::Lyrics).then(|| {
+                let open = s.lyrics_overlay.open;
+                over_art(
+                    button_box(
+                        "fs-lyrics-overlay",
+                        28.0,
+                        28.0,
+                        14.0,
+                        if open {
+                            "Close floating lyrics"
+                        } else {
+                            "Pop out floating lyrics"
+                        },
+                    )
+                    .checked(open)
+                    .press_scale(0.92)
+                    .motion(theme::SNAP)
+                    .on_press(|s: &mut Lyra| s.toggle_lyrics_overlay())
+                    .child(ic(
+                        &icons::POPOUT,
+                        14.0,
+                        if open { g.accent_text } else { ink },
+                    )),
+                )
             }))
             .child(over_art(menu::more_button(
                 "fs-more".into(),
@@ -3164,6 +3245,53 @@ mod tests {
         let mut narrow = Runtime::new(rt.state, crate::ui::view, (640.0, 600.0), Env::default());
         narrow.frame(0.0);
         assert!(narrow.find("bar-favorite").is_none());
+    }
+
+    #[test]
+    fn fullscreen_favorite_toggles_catalog_tracks_and_hides_for_uploads() {
+        let mut rt = Runtime::new(
+            fullscreen_player(),
+            crate::ui::view,
+            (1440.0, 900.0),
+            Env::default(),
+        );
+        rt.frame(0.0);
+
+        let fav_btn = |rt: &Runtime<Lyra>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some("fs-favorite") && !e.exiting)
+        };
+        let idle = fav_btn(&rt).expect("fs-favorite mounted for catalog track");
+        assert_eq!(idle.label.as_deref(), Some("Favourite"));
+
+        rt.click("fs-favorite");
+        rt.frame(0.1);
+        assert!(
+            rt.state.recommender.artist_affinity_score("Jaze") > 0.0,
+            "clicking fs-favorite should invoke favorite"
+        );
+
+        rt.update(|s, _| {
+            s.favorites.insert("t1".into());
+        });
+        rt.frame(0.1);
+        let active = fav_btn(&rt).expect("fs-favorite mounted when favourited");
+        assert_eq!(active.label.as_deref(), Some("Favourited"));
+
+        // Compact fullscreen (<780pt wide) also keeps the favourite button visible.
+        let mut compact = Runtime::new(rt.state, crate::ui::view, (700.0, 760.0), Env::default());
+        compact.frame(0.0);
+        assert!(fav_btn(&compact).is_some());
+
+        // Library-only uploads (i.*) cannot be favourited via the catalog API.
+        compact.update(|s, _| {
+            if let Some(now) = s.now.as_mut() {
+                now.id = "i.upload123".into();
+            }
+        });
+        compact.frame(0.1);
+        assert!(fav_btn(&compact).is_none());
     }
 
     #[test]

@@ -31,6 +31,7 @@ const BIG_ANCHOR: f32 = 0.36;
 const FEATHER: f32 = 1.8;
 pub const HOLD_SECS: f64 = 5.0;
 pub const FS_SCROLL: &str = "fs-lyric-scroll";
+pub const OVERLAY_SCROLL: &str = "overlay-lyric-scroll";
 pub const GAP_MS: u64 = 5_000;
 const BG_BIG: f32 = 22.0;
 const BG_DRAWER: f32 = 13.0;
@@ -792,18 +793,39 @@ pub fn drawer(s: &Lyra, w: f32, t: Theme) -> El {
     c
 }
 
-// ── Full screen ──────────────────────────────────────────────────────────────
+// ── Full screen & floating transparent overlay ───────────────────────────────
 
 pub fn big(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
+    big_view(s, w, h, reduced, false)
+}
+
+fn big_view(s: &Lyra, w: f32, h: f32, reduced: bool, for_overlay: bool) -> El {
+    let root_key = if for_overlay {
+        "overlay-lyrics"
+    } else {
+        "fs-lyrics"
+    };
     let Some(ly) = s.current_lyrics() else {
         let none = (!s.lyrics_loading()).then(|| {
-            kit::dark_empty_state(
-                Some(&icons::LYRICS),
-                "No lyrics available",
-                "Lyrics will appear here when provided for this song.",
-            )
+            if for_overlay {
+                kit::label(
+                    if s.now.is_some() {
+                        "No lyrics available"
+                    } else {
+                        "Play a song to see live lyrics"
+                    },
+                    theme::BODY,
+                    Color::WHITE.alpha(0.75),
+                )
+            } else {
+                kit::dark_empty_state(
+                    Some(&icons::LYRICS),
+                    "No lyrics available",
+                    "Lyrics will appear here when provided for this song.",
+                )
+            }
         });
-        return el().key("fs-lyrics").w(w).h(h).center().child_opt(none);
+        return el().key(root_key).w(w).h(h).center().child_opt(none);
     };
     let ty = s.lyrics_type();
     let (style, big_gap, anchor_frac) = fs_metrics(w, h, ty);
@@ -828,12 +850,17 @@ pub fn big(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
                 },
             ));
         }
+        let plain_key = if for_overlay {
+            "overlay-lyrics-plain"
+        } else {
+            "fs-lyrics-plain"
+        };
         return el()
-            .key("fs-lyrics")
+            .key(root_key)
             .w(w)
             .h(h)
             .clip_rounded(0.0)
-            .child(kit::scroll_col("fs-lyrics-plain", 48.0).h_full().child(c));
+            .child(kit::scroll_col(plain_key, 48.0).h_full().child(c));
     }
 
     let (cur, pos, animate) = (
@@ -844,7 +871,12 @@ pub fn big(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
     let meta = lyrics_meta(ly, fp);
     let (heights, _) = column_layout(ly, fp, style, w, big_gap, big_blank_h(), true);
     let anchor = h * anchor_frac;
-    let sharp = reduced || s.lyric_hand.held(s.clock);
+    let hand = if for_overlay {
+        s.lyrics_overlay.hand.clone()
+    } else {
+        s.lyric_hand.clone()
+    };
+    let sharp = reduced || hand.held(s.clock);
     let mut c = col()
         .key("lyric-col")
         .w(w)
@@ -911,9 +943,13 @@ pub fn big(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
             },
         ));
     }
-    let hand = s.lyric_hand.clone();
-    col()
-        .key(FS_SCROLL)
+    let scroll_key = if for_overlay {
+        OVERLAY_SCROLL
+    } else {
+        FS_SCROLL
+    };
+    let scroller = col()
+        .key(scroll_key)
         .w(w)
         .h(h)
         .min_h(0.0)
@@ -923,8 +959,217 @@ pub fn big(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
             stick_bottom: false,
         })
         .on_scroll_offset(move |pos| note_scroll(&hand, pos))
-        .on_layout_tx(|app: &mut Lyra, rect, tx| app.note_fs_lyric_box(rect[2], rect[3], tx))
-        .child(c)
+        .child(c);
+    if for_overlay {
+        scroller.on_layout_tx(|app: &mut Lyra, rect, tx| {
+            app.note_overlay_lyric_box(rect[2], rect[3], tx)
+        })
+    } else {
+        scroller.on_layout_tx(|app: &mut Lyra, rect, tx| app.note_fs_lyric_box(rect[2], rect[3], tx))
+    }
+}
+
+pub fn poll_overlay(s: &mut Lyra, t: f64, tx: &mut rune::Tx) -> bool {
+    s.tick_lyrics_overlay(t, tx)
+}
+
+pub fn on_overlay_key(s: &mut Lyra, e: &rune::KeyEvent, _tx: &mut rune::Tx) -> bool {
+    match &e.key {
+        rune::Key::Escape => {
+            s.close_lyrics_overlay();
+            true
+        }
+        rune::Key::Text(t) if t == " " => {
+            s.toggle_play();
+            true
+        }
+        rune::Key::Left => {
+            s.seek_by(-10_000.0);
+            true
+        }
+        rune::Key::Right => {
+            s.seek_by(10_000.0);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Transparent floating desktop overlay showing Lyra's exact fullscreen synced lyrics view.
+pub fn overlay(s: &Lyra, cx: &mut rune::Cx<Lyra>) -> El {
+    let (w, h) = cx.window_size();
+    let reduced = cx.is_reduced_motion() || s.reduce_motion;
+    let accent = Theme::resolve(true, cx.env().scale, s.accent).accent;
+    let pad_x = 22.0;
+    let pad_top = 14.0;
+    let pad_bottom = 10.0;
+    let lyrics_w = (w - pad_x * 2.0).max(160.0);
+    let lyrics_h = (h - pad_top - pad_bottom).max(100.0);
+
+    let tint = s.lyrics_overlay.backdrop;
+    let playing = s.is_playing();
+    let title_label = match s.now.as_ref() {
+        Some(tr) if !tr.artist.is_empty() => format!("{} · {}", tr.title, tr.artist),
+        Some(tr) => tr.title.clone(),
+        None => "Lyra Lyrics".to_string(),
+    };
+    let fav_btn = s.now.as_ref().filter(|tr| s.can_favorite(tr)).map(|tr| {
+        let fav = s.is_favorite(tr);
+        let track = tr.clone();
+        kit::button_box(
+            "overlay-favorite",
+            24.0,
+            24.0,
+            12.0,
+            if fav { "Favourited" } else { "Favourite" },
+        )
+        .checked(fav)
+        .hover(Color::WHITE.alpha(0.14))
+        .press(Color::WHITE.alpha(0.24))
+        .press_scale(0.90)
+        .motion(theme::SNAP)
+        .on_press(move |s: &mut Lyra| s.favorite(&track))
+        .child(kit::ic(
+            if fav {
+                &super::player::HEART_FILLED
+            } else {
+                &super::player::HEART_OUTLINE
+            },
+            13.0,
+            if fav {
+                accent
+            } else {
+                Color::WHITE.alpha(0.82)
+            },
+        ))
+    });
+
+    let pill_btn = |key: &str, icon_: &'static rune::Icon, sz: f32, active: bool, label: &str| {
+        let btn = kit::button_box(key, 24.0, 24.0, 12.0, label)
+            .checked(active)
+            .hover(Color::WHITE.alpha(0.14))
+            .press(Color::WHITE.alpha(0.24))
+            .press_scale(0.92)
+            .motion(theme::SNAP)
+            .child(kit::ic(
+                icon_,
+                sz,
+                if active {
+                    accent
+                } else {
+                    Color::WHITE.alpha(0.82)
+                },
+            ));
+        if active {
+            btn.fill(Color::WHITE.alpha(0.14))
+        } else {
+            btn
+        }
+    };
+
+    let controls = row()
+        .key("overlay-bar")
+        .pin(Some(10.0), Some(8.0), Some(10.0), None)
+        .h(32.0)
+        .px(10.0)
+        .gap(4.0)
+        .center_y()
+        .radius(16.0)
+        .continuous_corners()
+        .fill(Color::BLACK.alpha(0.66))
+        .border(1.0, Color::WHITE.alpha(0.14))
+        .group_opacity(0.0, 1.0)
+        .motion(theme::SNAP)
+        .child(
+            row()
+                .key("overlay-drag")
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .gap(7.0)
+                .center_y()
+                .window_drag()
+                .child(kit::ic(&icons::GRIP, 12.0, Color::WHITE.alpha(0.55)))
+                .child(
+                    text(title_label)
+                        .font(theme::SMALL_STRONG)
+                        .color(Color::WHITE.alpha(0.92))
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                ),
+        )
+        .child(
+            pill_btn(
+                "overlay-play-pause",
+                if playing { &icons::PAUSE } else { &icons::PLAY },
+                12.5,
+                false,
+                if playing { "Pause" } else { "Play" },
+            )
+            .on_press(|s: &mut Lyra| s.toggle_play()),
+        )
+        .child_opt(fav_btn)
+        .child(
+            pill_btn(
+                "overlay-backdrop",
+                &icons::DISPLAY,
+                13.0,
+                tint,
+                if tint {
+                    "Clear background"
+                } else {
+                    "Tinted backdrop"
+                },
+            )
+            .on_press(|s: &mut Lyra| s.toggle_lyrics_overlay_backdrop()),
+        )
+        .child(
+            pill_btn(
+                "overlay-lock",
+                &icons::LOCK,
+                12.5,
+                s.lyrics_overlay.click_through,
+                "Click-through overlay",
+            )
+            .on_press(|s: &mut Lyra| s.toggle_lyrics_overlay_click_through()),
+        )
+        .child(
+            pill_btn("overlay-close", &icons::CLOSE, 12.0, false, "Close lyrics overlay")
+                .on_press(|s: &mut Lyra| s.close_lyrics_overlay()),
+        );
+
+    let hover_frame = kit::pin_fill(el().key("overlay-hover-frame"))
+        .radius(18.0)
+        .continuous_corners()
+        .fill(Color::BLACK.alpha(if tint { 0.0 } else { 0.22 }))
+        .border(1.0, Color::WHITE.alpha(0.12))
+        .group_opacity(0.0, 1.0)
+        .motion(theme::SNAP)
+        .inert()
+        .a11y_hidden();
+
+    let tint_bg = kit::pin_fill(el().key("overlay-backdrop-fill"))
+        .radius(18.0)
+        .continuous_corners()
+        .fill(Color::BLACK.alpha(0.54))
+        .border(1.0, Color::WHITE.alpha(0.12))
+        .inert()
+        .a11y_hidden();
+
+    el().key("lyrics-overlay-root")
+        .w_full()
+        .h_full()
+        .fill(Color::TRANSPARENT)
+        .hover_group()
+        .child_opt(tint.then_some(tint_bg))
+        .child(hover_frame)
+        .child(
+            el().key("overlay-lyrics-host")
+                .pin(Some(pad_x), Some(pad_top), Some(pad_x), Some(pad_bottom))
+                .child(big_view(s, lyrics_w, lyrics_h, reduced, true)),
+        )
+        .child(controls)
 }
 
 static BREATH: [Beat; 3] = [
@@ -1231,5 +1476,61 @@ mod tests {
             short > tall + 25.0,
             "expected short drawer scroll_y ({short}) > tall ({tall}) due to capped anchor"
         );
+    }
+
+    #[test]
+    fn floating_lyrics_overlay_renders_synced_lyrics_and_controls() {
+        use crate::app::{Load, Saved};
+        use crate::backend::Backend;
+        use lyra_core::{PlayerState, PlayerStatus, Track};
+        use rune::{Env, Runtime};
+
+        let mut s = Lyra::new(Backend::mock(), Saved::default());
+        s.lyrics_overlay.open = true;
+        s.now = Some(Track {
+            id: "t1".into(),
+            title: "Signal".into(),
+            artist: "Neon Tides".into(),
+            duration_ms: 180_000,
+            ..Default::default()
+        });
+        s.status = PlayerStatus {
+            state: PlayerState::Playing,
+            position: std::time::Duration::from_secs(6),
+            duration: std::time::Duration::from_secs(180),
+            ..Default::default()
+        };
+        s.progress.sync(6_000.0, 180_000.0, true, 0.0);
+        s.lyrics.insert(
+            "t1".into(),
+            Load::Ready(Lyrics {
+                synced: true,
+                lines: (0..8)
+                    .map(|i| LyricLine {
+                        start_ms: i * 4000,
+                        end_ms: i * 4000 + 3500,
+                        text: format!("Floating transparent lyric line {i}"),
+                        agent: None,
+                        words: Vec::new(),
+                    })
+                    .collect(),
+            }),
+        );
+
+        let mut rt = Runtime::new(s, overlay, (560.0, 380.0), Env::default());
+        rt.frame(0.0);
+        assert!(rt.find(OVERLAY_SCROLL).is_some());
+        assert!(rt.find("overlay-bar").is_some());
+        assert!(rt.find("overlay-favorite").is_some());
+        assert!(rt.find("overlay-backdrop-fill").is_none());
+
+        rt.click("overlay-backdrop");
+        rt.frame(0.1);
+        assert!(rt.state.lyrics_overlay.backdrop);
+        assert!(rt.find("overlay-backdrop-fill").is_some());
+
+        rt.click("overlay-close");
+        rt.frame(0.1);
+        assert!(!rt.state.lyrics_overlay.open);
     }
 }

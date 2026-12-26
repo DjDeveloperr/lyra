@@ -345,6 +345,10 @@ impl LyraControl {
         (self.on_command)(Command::SetRepeat(parsed));
         Ok(())
     }
+
+    fn toggle_lyrics_overlay(&self) {
+        (self.on_command)(Command::ToggleLyricsOverlay);
+    }
 }
 
 // ── Handle ───────────────────────────────────────────────────────────────────
