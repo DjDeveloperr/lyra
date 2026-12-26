@@ -30,9 +30,8 @@ const LIVE_STATION_LABEL: &str = "Live radio · Not yet supported";
 const BAR_R: f32 = PANEL_R;
 /// Uniform frame inset around the playback bar artwork on top, bottom, and left edges (`8pt`).
 const BAR_ART_INSET: f32 = 8.0;
-/// Concentric corner radius (`BAR_R - BAR_ART_INSET = 10pt`) so top, bottom, left, and diagonal
-/// corner clearances are uniformly `8pt` with zero corner pinch.
-const BAR_ART_R: f32 = BAR_R - BAR_ART_INSET;
+/// Rounded artwork corner radius inside the bottom playback bar.
+const BAR_ART_R: f32 = 6.0;
 /// Square album/song artwork size in the playback bar (`60 - 16 = 44pt`).
 const BAR_ART_SIDE: f32 = BAR_H - 2.0 * BAR_ART_INSET;
 /// Floating macOS 26 Tahoe Liquid Glass Apple Music playback capsule dimensions (`56pt` pill).

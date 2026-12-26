@@ -126,6 +126,7 @@ fn main() {
         custom_theme::initial_color_scheme(&saved)
     };
     let mut app = App::new(spec)
+        .transparent(true)
         .on_key_capture(keys::on_key_capture)
         .titlebar(titlebar)
         .color_scheme(initial_scheme)

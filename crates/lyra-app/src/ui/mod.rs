@@ -40,7 +40,8 @@ pub const SIDEBAR_W: f32 = 228.0;
 pub const INSET: f32 = 10.0;
 pub const TOP: f32 = 52.0;
 pub const BAR_H: f32 = 60.0;
-pub const PANEL_R: f32 = 18.0;
+// Match the 12px continuous outer window corner while keeping Lyra's full 10px inset padding
+pub const PANEL_R: f32 = 12.0;
 pub const INSPECTOR_W: f32 = 320.0;
 pub const SIDEBAR_OVERLAY_W: f32 = 740.0;
 pub const BOTTOM_CLEAR: f32 = BAR_H + INSET * 2.0 + 48.0;
@@ -140,11 +141,16 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         })
     };
 
+    let root_bg = if t.glass.solid || s.fullscreen {
+        t.bg
+    } else {
+        Color::TRANSPARENT
+    };
     let root = el()
         .key("root")
         .w_full()
         .h_full()
-        .fill(t.bg)
+        .fill(root_bg)
         // Use a rectangular clip rather than `clip_rounded(0.0)`: raised chrome
         // children reopen ancestor rounded-clip layers, which would isolate
         // their `backdrop_blur` from the window content behind them.
@@ -282,7 +288,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
             .then(|| caption::round_backdrop(s, room, leading, t).raise())
     };
     root = root
-        .child(player::floating_bottom_mask(sh.bar_lead, t))
+        .child_opt(t.glass.solid.then(|| player::floating_bottom_mask(sh.bar_lead, t)))
         .child(player::bar(s, sh.bar_lead, bar_w, t).raise())
         .child_opt(show_inspector.then(|| player::inspector(s, panel_w, top_trail, t).raise()))
         .child_opt(round_glass(insets.leading, true))
@@ -753,7 +759,7 @@ pub(super) fn section_header_with_action(
 
 const SEARCH_INSET: f32 = 10.0;
 const SEARCH_HEIGHT: f32 = 32.0;
-const SEARCH_RADIUS: f32 = PANEL_R - SEARCH_INSET;
+const SEARCH_RADIUS: f32 = 8.0;
 
 fn sidebar_search(s: &Lyra, primary_key: bool, t: Theme) -> El {
     let has_query = !s.query.text.trim().is_empty();

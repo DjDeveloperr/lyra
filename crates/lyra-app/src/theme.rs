@@ -558,9 +558,9 @@ impl Theme {
             red: Color::srgb(pick!(0xFF453A, 0xD70015)),
             glass: Glass {
                 solid: false,
-                panel: Color::srgba(pick!(0x2A2A_2CA8, 0xF7F7_F9A6)),
-                bar: Color::srgba(pick!(0x2222_25D8, 0xF9F9_FBE0)),
-                button: Color::srgba(pick!(0x3030_32B8, 0xFFFF_FFC0)),
+                panel: Color::srgba(pick!(0x1414_164A, 0xF7F7_F972)),
+                bar: Color::srgba(pick!(0x1212_1488, 0xF9F9_FBB8)),
+                button: Color::srgba(pick!(0x1C1C_1E78, 0xFFFF_FF98)),
                 opaque: Color::srgb(pick!(0x29292B, 0xF4F4F6)),
                 rim_top: Color::WHITE.alpha(pick!(0.20, 0.96)),
                 rim_bottom: ink.alpha(pick!(0.04, 0.10)),
