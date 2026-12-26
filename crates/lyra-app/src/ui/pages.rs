@@ -218,7 +218,7 @@ where
             };
             strip = strip.child(item_card_ref(s, it, key, card, key_override, t));
         }
-        kit::horizontal_strip("strip-scroll", strip, 20.0)
+        kit::horizontal_strip(s, key, "strip-scroll", strip, 20.0)
     };
     rise(col().key(key).w_full().gap(10.0).child(hdr).child(body), i)
 }
@@ -724,7 +724,7 @@ fn search_results_body(
                 idx += 1;
             }
             if !smart_playlists.is_empty() {
-                c = c.child(rise(smart_playlist_shelf(smart_playlists, t), idx));
+                c = c.child(rise(smart_playlist_shelf(s, smart_playlists, t), idx));
                 idx += 1;
             }
             if !r.albums.is_empty() {
@@ -834,7 +834,7 @@ fn search_results_body(
         SearchFilter::Playlists => {
             let mut section = col().key("search-all-playlists").w_full().gap(20.0);
             if !smart_playlists.is_empty() {
-                section = section.child(smart_playlist_shelf(smart_playlists, t));
+                section = section.child(smart_playlist_shelf(s, smart_playlists, t));
             }
             if !r.playlists.is_empty() {
                 section = section.child(
@@ -1012,7 +1012,7 @@ fn smart_playlist_card(sp: &SmartPlaylist, card: f32, t: Theme) -> El {
         .child(kit::card_meta(&sp.name, "Smart Playlist", card, t.text2, t))
 }
 
-fn smart_playlist_shelf(smart: &[SmartPlaylist], t: Theme) -> El {
+fn smart_playlist_shelf(s: &Lyra, smart: &[SmartPlaylist], t: Theme) -> El {
     let mut strip = row().key("smart-strip").gap(18.0).pb(8.0).pt(4.0).pr(PAD);
     for sp in smart {
         strip = strip.child(smart_playlist_card(sp, 152.0, t));
@@ -1022,7 +1022,13 @@ fn smart_playlist_shelf(smart: &[SmartPlaylist], t: Theme) -> El {
         .w_full()
         .gap(10.0)
         .child(section_title("Smart Playlists", t))
-        .child(kit::horizontal_strip("smart-scroll", strip, 20.0))
+        .child(kit::horizontal_strip(
+            s,
+            "res-smart-playlists",
+            "smart-scroll",
+            strip,
+            20.0,
+        ))
 }
 
 fn library_hits_shelf(s: &Lyra, hits: &[LibraryHit], _index: usize, t: Theme) -> El {
@@ -1081,7 +1087,13 @@ fn library_hits_shelf(s: &Lyra, hits: &[LibraryHit], _index: usize, t: Theme) ->
         .w_full()
         .gap(10.0)
         .child(hdr)
-        .child(kit::horizontal_strip("res-library-scroll", strip, 20.0))
+        .child(kit::horizontal_strip(
+            s,
+            "res-library",
+            "res-library-scroll",
+            strip,
+            20.0,
+        ))
 }
 
 fn recent_searches(s: &Lyra, t: Theme) -> El {
@@ -2056,12 +2068,18 @@ fn track_scroller(
         )
 }
 
+/// Extra height above `y = 0` so rubber-band top overscroll stays filled with the top tint
+/// colour instead of exposing the bare page background.
+const HEADER_TINT_OVERSCROLL: f32 = 640.0;
+
 /// A wash of the artwork's own background colour behind an album or playlist header.
 fn header_tint(tint: Option<Color>, t: Theme) -> El {
+    let base_h = TOP + 8.0 + 260.0 + 140.0;
+    let total_h = HEADER_TINT_OVERSCROLL + base_h;
     let band = el()
         .key("header-tint")
-        .pin(Some(0.0), Some(0.0), Some(0.0), None)
-        .h(TOP + 8.0 + 260.0 + 140.0)
+        .pin(Some(0.0), Some(-HEADER_TINT_OVERSCROLL), Some(0.0), None)
+        .h(total_h)
         .a11y_hidden();
     let Some(c) = tint else { return band };
     let [l, a, b, _] = c.to_oklab();
@@ -2077,11 +2095,14 @@ fn header_tint(tint: Option<Color>, t: Theme) -> El {
             0.60,
         )
     };
+    let top_stop = HEADER_TINT_OVERSCROLL / total_h;
+    let mid_stop = (HEADER_TINT_OVERSCROLL + base_h * 0.55) / total_h;
     band.linear_gradient(
         PI,
         [
             (0.0, c.alpha(strength)),
-            (0.55, c.alpha(strength * 0.55)),
+            (top_stop, c.alpha(strength)),
+            (mid_stop, c.alpha(strength * 0.55)),
             (1.0, c.alpha(0.0)),
         ],
     )
@@ -3305,5 +3326,64 @@ mod tests {
         rt.frame(0.1);
         assert!(rt.state.recent_searches.is_empty());
         assert!(rt.find("recent-searches-clear").is_none());
+    }
+
+    #[test]
+    fn album_header_tint_extends_above_top_for_overscroll() {
+        use rune::{Env, GesturePhase, Runtime, WheelEvent};
+
+        let mut app = Lyra::new(crate::backend::Backend::mock(), Default::default());
+        app.sync = true;
+        app.boot();
+        let album_id = app
+            .home
+            .ready()
+            .and_then(|sections| {
+                sections
+                    .iter()
+                    .flat_map(|s| s.items.iter())
+                    .find_map(|item| match item {
+                        lyra_core::Item::Album(a) => Some(a.id.clone()),
+                        _ => None,
+                    })
+            })
+            .expect("mock album");
+        app.go(Page::Album(album_id));
+
+        let mut rt = Runtime::new(app, crate::ui::view, (1440.0, 900.0), Env::default());
+        rt.set_trackpad_momentum(true);
+        rt.frame(0.0);
+        rt.frame(0.1);
+
+        let rest_tint = rt.presented("header-tint").expect("header-tint").0;
+        assert!(
+            rest_tint[1] <= -HEADER_TINT_OVERSCROLL + 1.0,
+            "header-tint should bleed above y=0 for overscroll, got {rest_tint:?}"
+        );
+
+        // Top rubber-band overscroll must keep header-tint covering y = 0 with no exposed gap.
+        rt.wheel_event(
+            WheelEvent::new(0.0, 0.0)
+                .at(900.0, 300.0)
+                .phase(GesturePhase::Began)
+                .precise(true),
+        );
+        rt.wheel_event(
+            WheelEvent::new(0.0, 140.0)
+                .at(900.0, 300.0)
+                .phase(GesturePhase::Moved)
+                .precise(true),
+        );
+        rt.frame(0.016);
+
+        let pulled_tint = rt.presented("header-tint").expect("pulled header-tint").0;
+        assert!(
+            pulled_tint[1] <= 0.0,
+            "header-tint top must remain <= 0 during overscroll, got {pulled_tint:?}"
+        );
+        assert!(
+            pulled_tint[1] + pulled_tint[3] > 300.0,
+            "header-tint must still wash behind the pulled album header, got {pulled_tint:?}"
+        );
     }
 }

@@ -553,6 +553,16 @@ pub struct Lyra {
     /// How far the page has scrolled content up under the top bar, 0 to 1 over its first
     /// points: the window buttons' backdrop follows it (`ui::caption`).
     pub scroll_shade: rune::Live<f32>,
+    /// Live uniform scale applied to the artist hero banner during top rubber-band overscroll
+    /// (`1.0` at rest, `> 1.0` when pulled down past `y = 0`).
+    pub hero_overscroll_scale: rune::Live<f32>,
+    /// Two-finger trackpad horizontal swipe navigation recognizer (`keys::on_nav_wheel`).
+    pub nav_swipe: crate::keys::NavSwipe,
+    /// Last reported `(offset_x, max_x)` per horizontal shelf strip on the current page, so
+    /// horizontal shelves keep consuming swipes while they still have room to scroll.
+    pub hscroll_bounds: std::cell::RefCell<
+        std::collections::HashMap<String, std::rc::Rc<std::cell::Cell<(f32, f32)>>>,
+    >,
 }
 
 impl Lyra {
@@ -842,6 +852,9 @@ impl Lyra {
             frame_preview: None,
             caption_hover: None,
             scroll_shade: rune::Live::new(0.0),
+            hero_overscroll_scale: rune::Live::new(1.0),
+            nav_swipe: crate::keys::NavSwipe::default(),
+            hscroll_bounds: std::cell::RefCell::new(std::collections::HashMap::new()),
             saved,
             prefs_save_at: None,
             window_handle: None,
@@ -1415,11 +1428,24 @@ impl Lyra {
             self.lib_artist_detail_open = false;
         }
         if leaving != entering {
+            self.hero_overscroll_scale.set(1.0);
+            self.hscroll_bounds.borrow_mut().clear();
             self.cancel_stale_art();
             if matches!(leaving, Page::Playlist(_)) || matches!(entering, Page::Playlist(_)) {
                 self.playlist_filter = TextEdit::new("");
             }
         }
+    }
+
+    /// Persistent `(offset_x, max_x)` cell for a horizontal scroll shelf on the current page.
+    pub fn hscroll_bounds_for(&self, id: &str) -> std::rc::Rc<std::cell::Cell<(f32, f32)>> {
+        let mut map = self.hscroll_bounds.borrow_mut();
+        if let Some(cell) = map.get(id) {
+            return std::rc::Rc::clone(cell);
+        }
+        let cell = std::rc::Rc::new(std::cell::Cell::new((0.0, 0.0)));
+        map.insert(id.to_owned(), std::rc::Rc::clone(&cell));
+        cell
     }
 
     /// Navigate with the clicked artwork flying into the destination's hero.

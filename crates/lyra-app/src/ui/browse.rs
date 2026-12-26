@@ -33,7 +33,7 @@ pub fn new_page(s: &Lyra, w: f32, t: Theme) -> El {
         }
         Load::Ready(page) => {
             if !page.genres.is_empty() {
-                column = column.child(genre_row(&page.genres, t));
+                column = column.child(genre_row(s, &page.genres, t));
             }
             for (index, shelf) in page.charts.iter().enumerate() {
                 column = column.child(chart_shelf(s, shelf, w, index, t));
@@ -323,7 +323,7 @@ fn hit_meta(s: &Lyra, item: &Item) -> String {
     meta
 }
 
-fn genre_row(genres: &[Genre], t: Theme) -> El {
+fn genre_row(s: &Lyra, genres: &[Genre], t: Theme) -> El {
     let mut strip = row().key("genre-strip").gap(12.0).pb(8.0).pt(2.0);
     for (index, genre) in genres.iter().enumerate() {
         strip = strip.child(rise(genre_tile(genre, index, 168.0, 88.0, t), index.min(8)));
@@ -333,7 +333,13 @@ fn genre_row(genres: &[Genre], t: Theme) -> El {
         .w_full()
         .gap(10.0)
         .child(section_title("Genres", t))
-        .child(kit::horizontal_strip("genre-scroll", strip, 20.0))
+        .child(kit::horizontal_strip(
+            s,
+            "browse-genres",
+            "genre-scroll",
+            strip,
+            20.0,
+        ))
 }
 
 fn genre_grid(genres: &[Genre], w: f32, t: Theme) -> El {

@@ -58,7 +58,23 @@ pub(crate) fn visible_sections(artist: &Artist) -> Vec<&'static str> {
     sections
 }
 
+fn hero_banner_h(w: f32) -> f32 {
+    if w < 700.0 { 300.0 } else { 380.0 }
+}
+
+/// Uniform scale that keeps the bottom-anchored (`origin(0.5, 1.0)`) artist hero banner filled
+/// all the way to the viewport top edge during top rubber-band overscroll (`scroll_y < 0`).
+pub(crate) fn overscroll_hero_scale(scroll_y: f32, banner_h: f32) -> f32 {
+    if scroll_y < 0.0 && banner_h > 0.0 {
+        1.0 + (-scroll_y * 1.002) / banner_h
+    } else {
+        1.0
+    }
+}
+
 pub(crate) fn page(s: &Lyra, id: &str, lead: f32, pad: f32, trail: f32, w: f32, t: Theme) -> El {
+    let banner_h = hero_banner_h(w);
+    let hero_scale = s.hero_overscroll_scale.clone();
     let body = match s.artists.get(id) {
         Some(Load::Ready(artist)) => ready(s, artist, pad, trail, w, t),
         Some(Load::Failed(err)) => failed("artist-failed", err, t).pt(TOP),
@@ -73,6 +89,9 @@ pub(crate) fn page(s: &Lyra, id: &str, lead: f32, pad: f32, trail: f32, w: f32, 
             stick_bottom: false,
         })
         .chain_scroll_offset(super::caption::follow_scroll(s))
+        .chain_scroll_offset(move |at: rune::ScrollPos| {
+            hero_scale.set(overscroll_hero_scale(at.offset[1], banner_h));
+        })
         .child(
             col()
                 .key("scroll-body")
@@ -192,7 +211,7 @@ fn ready(s: &Lyra, artist: &Artist, pad: f32, trail: f32, w: f32, t: Theme) -> E
 
 fn hero(s: &Lyra, artist: &Artist, column_w: f32, pad: f32, trail: f32, w: f32, t: Theme) -> El {
     let narrow = w < 700.0;
-    let banner_h = if narrow { 300.0 } else { 380.0 };
+    let banner_h = hero_banner_h(w);
     let art = artist.banner.as_ref().or(artist.artwork.as_ref());
     let mid = s
         .hero_match
@@ -213,6 +232,11 @@ fn hero(s: &Lyra, artist: &Artist, column_w: f32, pad: f32, trail: f32, w: f32, 
                 (1.0, Color::BLACK.alpha(0.72)),
             ],
         );
+    let stage = kit::pin_fill(el().key("artist-hero-stage"))
+        .origin(0.5, 1.0)
+        .live_scale(&s.hero_overscroll_scale)
+        .child(image)
+        .child(scrim);
     let feather = el()
         .key("artist-hero-feather")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -298,9 +322,7 @@ fn hero(s: &Lyra, artist: &Artist, column_w: f32, pad: f32, trail: f32, w: f32, 
     el().key("artist-hero")
         .w_full()
         .h(banner_h)
-        .clip_rounded(0.0)
-        .child(image)
-        .child(scrim)
+        .child(stage)
         .child(feather)
         .child(caption)
 }
@@ -618,7 +640,13 @@ fn videos(s: &Lyra, artist: &Artist, w: f32, t: Theme) -> El {
         .w_full()
         .gap(10.0)
         .child(section_title("Music Videos", t))
-        .child(kit::horizontal_strip("strip-scroll", strip, 20.0))
+        .child(kit::horizontal_strip(
+            s,
+            "artist-videos",
+            "strip-scroll",
+            strip,
+            20.0,
+        ))
 }
 
 fn about(artist: &Artist, facts: &[(&'static str, String)], t: Theme) -> El {
@@ -938,6 +966,71 @@ mod tests {
         assert!(
             more_rect[0] > shuffle_rect[0] + shuffle_rect[2],
             "artist-more should sit to the right of Shuffle: shuffle={shuffle_rect:?}, more={more_rect:?}"
+        );
+    }
+
+    #[test]
+    fn artist_hero_stretches_to_top_edge_during_top_overscroll() {
+        use crate::app::Saved;
+        use crate::backend::Backend;
+        use rune::{Env, GesturePhase, Runtime, WheelEvent};
+
+        assert_eq!(overscroll_hero_scale(0.0, 380.0), 1.0);
+        assert_eq!(overscroll_hero_scale(45.0, 380.0), 1.0);
+        let s100 = overscroll_hero_scale(-100.0, 380.0);
+        assert!(
+            s100 >= (380.0 + 100.0) / 380.0,
+            "scale at 100pt pull should cover full pull, got {s100}"
+        );
+
+        let mut app = Lyra::new(Backend::mock(), Saved::default());
+        app.sync = true;
+        app.boot();
+        app.go(Page::Artist("artist-2".into()));
+
+        let mut rt = Runtime::new(app, crate::ui::view, (1440.0, 900.0), Env::default());
+        rt.set_trackpad_momentum(true);
+        rt.frame(0.0);
+        rt.frame(0.1);
+
+        let rest_art = rt.presented("artist-hero-art").expect("rest hero art").0;
+        assert!(rest_art[1].abs() < 1.0, "resting hero top={rest_art:?}");
+
+        // Simulate a trackpad top rubber-band pull (positive dy pulls content down past y = 0).
+        rt.wheel_event(
+            WheelEvent::new(0.0, 0.0)
+                .at(900.0, 260.0)
+                .phase(GesturePhase::Began)
+                .precise(true),
+        );
+        rt.wheel_event(
+            WheelEvent::new(0.0, 120.0)
+                .at(900.0, 260.0)
+                .phase(GesturePhase::Moved)
+                .precise(true),
+        );
+        rt.frame(0.016);
+
+        let pulled_scale = rt.state.hero_overscroll_scale.get();
+        let pulled_art = rt.presented("artist-hero-art").expect("pulled hero art").0;
+        let pulled_hero = rt.presented("artist-hero").expect("pulled hero").0;
+        assert!(
+            pulled_scale > 1.0,
+            "hero_overscroll_scale must zoom in during top overscroll, got {pulled_scale}"
+        );
+        assert!(
+            pulled_hero[1] > 1.0,
+            "expected scroll body to overscroll downward, hero={pulled_hero:?}"
+        );
+        assert!(
+            pulled_art[1] <= 0.5,
+            "stretched hero artwork must fill back up to viewport y=0 with no black gap, art={pulled_art:?}, hero={pulled_hero:?}"
+        );
+        let hero_bottom = pulled_hero[1] + pulled_hero[3];
+        let art_bottom = pulled_art[1] + pulled_art[3];
+        assert!(
+            (art_bottom - hero_bottom).abs() < 1.0,
+            "bottom-anchored hero artwork must stay aligned with hero bottom: art_bottom={art_bottom:.2}, hero_bottom={hero_bottom:.2}"
         );
     }
 

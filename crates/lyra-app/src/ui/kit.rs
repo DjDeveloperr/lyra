@@ -1307,11 +1307,33 @@ pub fn scroll_col(key: &str, fade: f32) -> El {
     }
 }
 
-pub fn horizontal_strip(key: &str, strip: El, fade: f32) -> El {
+pub fn horizontal_strip(s: &Lyra, bounds_id: &str, key: &str, strip: El, fade: f32) -> El {
+    let bounds = s.hscroll_bounds_for(bounds_id);
+    let track = std::rc::Rc::clone(&bounds);
+    let target_key = key.to_owned();
     el().key(key)
         .w_full()
         .scroll_x()
         .scroll_edge_fade(fade)
+        .on_scroll_offset(move |pos: rune::ScrollPos| {
+            track.set((pos.offset[0], pos.max[0]));
+        })
+        .on_wheel_any(move |ev: rune::WheelEvent, tx: &mut Tx| {
+            if !ev.touch && !ev.momentum && ev.dx != 0.0 && ev.dx.abs() >= ev.dy.abs() {
+                let (offset_x, max_x) = bounds.get();
+                // Positive `dx` moves content right (decreases `offset_x`); negative `dx` moves
+                // content left (increases `offset_x`). Claim the gesture for this shelf only when
+                // it still has room to scroll in that direction; at the edge, let it bubble up to
+                // `keys::on_nav_wheel` for two-finger swipe navigation.
+                let can_scroll = max_x > 0.5
+                    && ((ev.dx < 0.0 && offset_x < max_x - 0.5)
+                        || (ev.dx > 0.0 && offset_x > 0.5));
+                if can_scroll {
+                    tx.forward_wheel_to(target_key.clone());
+                }
+            }
+            false
+        })
         .child(strip)
 }
 

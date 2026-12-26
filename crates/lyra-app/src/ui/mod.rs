@@ -198,6 +198,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
                 .clip_soft(0.0)
                 .transition(Transition::opacity())
                 .motion(theme::GLIDE)
+                .on_wheel(crate::keys::on_nav_wheel)
                 .child(pages::page(
                     s,
                     content_w,
