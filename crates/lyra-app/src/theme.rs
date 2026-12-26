@@ -47,7 +47,7 @@ impl Accent {
     // Solid controls use white glyphs. Text needs a lighter shade on dark surfaces.
     pub fn colors(self, dark: bool) -> (Color, Color) {
         let (bg, surface) = if dark {
-            (Color::srgb(0x1E1E1E), Color::srgb(0x272729))
+            (Color::srgb(0x000000), Color::srgb(0x141416))
         } else {
             (Color::srgb(0xFFFFFF), Color::srgb(0xF5F5F7))
         };
@@ -526,9 +526,9 @@ impl Theme {
         Self {
             dark,
             hair,
-            bg: Color::srgb(pick!(0x1E1E1E, 0xFFFFFF)),
-            surface: Color::srgb(pick!(0x272729, 0xF5F5F7)),
-            surface_alt: Color::srgb(pick!(0x1C1C1E, 0xEBEBF0)),
+            bg: Color::srgb(pick!(0x000000, 0xFFFFFF)),
+            surface: Color::srgb(pick!(0x141416, 0xF5F5F7)),
+            surface_alt: Color::srgb(pick!(0x0C0C0E, 0xEBEBF0)),
             sidebar_sel: ink.alpha(pick!(0.11, 0.085)),
             row_alt: ink.alpha(pick!(0.028, 0.024)),
             hover: ink.alpha(pick!(0.06, 0.045)),
@@ -544,7 +544,7 @@ impl Theme {
             text3: ink.alpha(pick!(0.52, 0.55)),
             control: ink.alpha(pick!(0.11, 0.075)),
             seg_active: if dark {
-                Color::srgb(0x3A3A3D)
+                Color::srgb(0x262629)
             } else {
                 Color::WHITE
             },
@@ -558,8 +558,8 @@ impl Theme {
             red: Color::srgb(pick!(0xFF453A, 0xD70015)),
             glass: Glass {
                 solid: false,
-                panel: Color::srgba(pick!(0x1414_164A, 0xF7F7_F972)),
-                bar: Color::srgba(pick!(0x1212_1488, 0xF9F9_FBB8)),
+                panel: Color::srgba(pick!(0x0C0C_0E36, 0xF7F7_F972)),
+                bar: Color::srgba(pick!(0x1414_16D8, 0xF9F9_FBE0)),
                 button: Color::srgba(pick!(0x1C1C_1E78, 0xFFFF_FF98)),
                 opaque: Color::srgb(pick!(0x29292B, 0xF4F4F6)),
                 rim_top: Color::WHITE.alpha(pick!(0.20, 0.96)),

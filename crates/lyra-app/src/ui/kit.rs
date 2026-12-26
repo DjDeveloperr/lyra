@@ -115,6 +115,35 @@ pub fn glass(e: El, radius: f32, tint: Tint, t: Theme) -> El {
     )
 }
 
+/// Flat full-height docked pane (macOS 27 sidebar / right inspector): flush to the window edges
+/// with a translucent tint over the compositor Liquid Glass backdrop and a single hairline divider
+/// facing the main content column. When `blur_content` is true (narrow slide-over drawer over
+/// opaque content), also blurs the underlying page.
+pub fn docked_pane(e: El, divider_side: Side, blur_content: bool, t: Theme) -> El {
+    let g = t.glass;
+    let fill = if g.solid { g.opaque } else { g.panel };
+    let divider = if t.dark {
+        Color::WHITE.alpha(0.11)
+    } else {
+        t.sep
+    };
+    let sides = match divider_side {
+        Side::Top => [t.hair, 0.0, 0.0, 0.0],
+        Side::Right => [0.0, t.hair, 0.0, 0.0],
+        Side::Bottom => [0.0, 0.0, t.hair, 0.0],
+        Side::Left => [0.0, 0.0, 0.0, t.hair],
+    };
+    let e = e.fill(fill).border_sides(sides, divider);
+    if g.solid || !blur_content {
+        return e;
+    }
+    e.backdrop_blur(
+        BackdropBlur::new(22.0)
+            .saturate(g.saturate)
+            .brightness(g.brighten),
+    )
+}
+
 pub fn glass_btn(key: &str, i: &'static Icon, title: &str, t: Theme) -> El {
     let btn = button_box(key, 34.0, 34.0, 0.0, title)
         .hover_brightness(if t.dark { 1.25 } else { 0.96 })

@@ -39,12 +39,12 @@ use kit::{ChildOpt, Tint, button_box, glass, glass_btn, ic, icon_btn, pin_fill};
 pub const SIDEBAR_W: f32 = 228.0;
 pub const INSET: f32 = 10.0;
 pub const TOP: f32 = 52.0;
-pub const BAR_H: f32 = 60.0;
-// Match the 12px continuous outer window corner while keeping Lyra's full 10px inset padding
-pub const PANEL_R: f32 = 12.0;
+pub const BAR_H: f32 = 66.0;
+pub const BAR_BOTTOM: f32 = 18.0;
+pub const BAR_MARGIN_X: f32 = 16.0;
 pub const INSPECTOR_W: f32 = 320.0;
 pub const SIDEBAR_OVERLAY_W: f32 = 740.0;
-pub const BOTTOM_CLEAR: f32 = BAR_H + INSET * 2.0 + 48.0;
+pub const BOTTOM_CLEAR: f32 = BAR_H + BAR_BOTTOM + 44.0;
 
 pub fn inspector_width(win_w: f32, sidebar_docked: bool) -> f32 {
     let frac = if sidebar_docked && win_w < 920.0 {
@@ -69,18 +69,14 @@ struct ShellLayout {
 fn shell_layout(width: f32, open: bool, overlay_open: bool) -> ShellLayout {
     let overlay_mode = width < SIDEBAR_OVERLAY_W;
     let sidebar_w = if overlay_mode {
-        220.0f32.min((width - INSET * 2.0).max(166.0))
+        220.0f32.min((width - INSET).max(166.0))
     } else {
         (width * 0.24).clamp(166.0, SIDEBAR_W)
     };
     let sidebar_visible = if overlay_mode { overlay_open } else { open };
     let sidebar_docked = !overlay_mode && open;
-    let lead = if sidebar_docked {
-        INSET + sidebar_w
-    } else {
-        0.0
-    };
-    let bar_lead = if width - lead < 820.0 { 0.0 } else { lead };
+    let lead = if sidebar_docked { sidebar_w } else { 0.0 };
+    let bar_lead = lead;
     ShellLayout {
         sidebar_w,
         lead,
@@ -193,24 +189,28 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
     } else {
         0.0
     };
+    let content_w = (w - sh.lead - panel_w).max(200.0);
     let mut root = root
         .child(
-            pin_fill(el().key("content"))
+            el().key("content")
+                .pin(Some(sh.lead), Some(0.0), Some(panel_w), Some(0.0))
+                .fill(t.bg)
+                .clip_soft(0.0)
                 .transition(Transition::opacity())
                 .motion(theme::GLIDE)
                 .child(pages::page(
                     s,
-                    w - sh.lead,
-                    sh.lead,
+                    content_w,
+                    0.0,
                     sh.sidebar_docked,
-                    panel_w,
+                    0.0,
                     own_frame,
                     t,
                 )),
         )
         .child(
             el().key("drag")
-                .pin(Some(sh.lead), Some(0.0), Some(0.0), None)
+                .pin(Some(sh.lead), Some(0.0), Some(panel_w), None)
                 .h(TOP)
                 .motion(theme::GLIDE)
                 .window_drag(),
@@ -221,7 +221,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         .child(
             top_controls(
                 s,
-                w - sh.lead,
+                content_w,
                 sh.lead,
                 sh.sidebar_docked,
                 sh.overlay_mode,
@@ -240,38 +240,19 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
             )
             .child(
                 el().key("sidebar-scrim")
-                    .pin(
-                        Some(INSET + sh.sidebar_w),
-                        Some(0.0),
-                        Some(0.0),
-                        Some(BAR_H + INSET),
-                    )
+                    .pin(Some(sh.sidebar_w), Some(0.0), Some(0.0), Some(0.0))
                     .on_press(|s: &mut Lyra| s.sidebar_overlay = false)
                     .raise(),
             );
     }
     if sh.sidebar_visible {
-        let ver = sidebar_version(
-            s,
-            chrome_lead,
-            sh.sidebar_w,
-            sh.overlay_mode,
-            sh.bar_lead == 0.0,
-            t,
-        );
+        let ver = sidebar_version(s, chrome_lead, sh.sidebar_w, sh.overlay_mode, t);
         root = root.child(memo("sidebar", ver, || {
-            sidebar(
-                s,
-                chrome_lead,
-                sh.sidebar_w,
-                sh.overlay_mode,
-                sh.bar_lead == 0.0,
-                t,
-            )
-            .raise()
+            sidebar(s, chrome_lead, sh.sidebar_w, sh.overlay_mode, t).raise()
         }));
     }
-    let bar_w = w - sh.bar_lead - INSET * 2.0;
+    let bar_trail = panel_w;
+    let bar_w = (w - sh.bar_lead - bar_trail - BAR_MARGIN_X * 2.0).max(260.0);
     let bar_has_quality = match s.playbar_style {
         crate::app::PlaybarStyle::Floating => bar_w >= 720.0,
         crate::app::PlaybarStyle::MacOs => bar_w >= 760.0,
@@ -288,8 +269,12 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
             .then(|| caption::round_backdrop(s, room, leading, t).raise())
     };
     root = root
-        .child_opt(t.glass.solid.then(|| player::floating_bottom_mask(sh.bar_lead, t)))
-        .child(player::bar(s, sh.bar_lead, bar_w, t).raise())
+        .child_opt(
+            t.glass
+                .solid
+                .then(|| player::floating_bottom_mask(sh.bar_lead, bar_trail, t)),
+        )
+        .child(player::bar(s, sh.bar_lead, bar_trail, bar_w, t).raise())
         .child_opt(show_inspector.then(|| player::inspector(s, panel_w, top_trail, t).raise()))
         .child_opt(round_glass(insets.leading, true))
         .child_opt(round_glass(insets.trailing, false));
@@ -318,20 +303,12 @@ fn with_caption(root: El, caption: Option<El>) -> El {
     }
 }
 
-fn sidebar_version(
-    s: &Lyra,
-    leading: f32,
-    width: f32,
-    overlay: bool,
-    above_bar: bool,
-    t: Theme,
-) -> u64 {
+fn sidebar_version(s: &Lyra, leading: f32, width: f32, overlay: bool, t: Theme) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (
         leading.to_bits(),
         width.to_bits(),
         overlay,
-        above_bar,
         t.dark,
         t.hair.to_bits(),
         t.glass.solid,
@@ -607,7 +584,7 @@ fn top_controls(
     };
     row()
         .key("top-controls")
-        .pin(Some(leading), Some(INSET), None, None)
+        .pin(Some(leading), Some(9.0), None, None)
         .h(34.0)
         .center_y()
         .motion(theme::GLIDE)
@@ -862,7 +839,7 @@ fn sidebar_search(s: &Lyra, primary_key: bool, t: Theme) -> El {
     .motion(theme::SNAP)
 }
 
-fn sidebar(s: &Lyra, leading: f32, width: f32, overlay: bool, above_bar: bool, t: Theme) -> El {
+fn sidebar(s: &Lyra, leading: f32, width: f32, overlay: bool, t: Theme) -> El {
     let toggle = icon_btn(
         "toggle-sidebar",
         &icons::SIDEBAR,
@@ -880,18 +857,14 @@ fn sidebar(s: &Lyra, leading: f32, width: f32, overlay: bool, above_bar: bool, t
         }
     });
     let search = sidebar_search(s, !overlay, t);
-    let local_lead = if leading > 0.0 {
-        (leading - INSET + 8.0).max(0.0)
-    } else {
-        0.0
-    };
+    let local_lead = if leading > 0.0 { leading + 8.0 } else { 0.0 };
     let header = if s.sidebar_logo == SidebarLogo::None {
         row()
             .key("sidebar-head")
             .w_full()
-            .h(SEARCH_HEIGHT + 2.0 * SEARCH_INSET)
+            .h(TOP)
             .pl(local_lead.max(SEARCH_INSET))
-            .pr(8.0)
+            .pr(10.0)
             .center_y()
             .gap(6.0)
             .child(el().grow(1.0).shrink().min_w(0.0).child(search))
@@ -902,8 +875,8 @@ fn sidebar(s: &Lyra, leading: f32, width: f32, overlay: bool, above_bar: bool, t
         } else {
             (&icons::APPLE_MUSIC_WORDMARK, "Apple Music", 4.0, 0.66)
         };
-        let inset = local_lead.max(14.0);
-        let scale = ((width - inset - 42.0).max(0.0) / (mark.view - 2.0 * padding)).min(max_scale);
+        let inset = local_lead.max(16.0);
+        let scale = ((width - inset - 44.0).max(0.0) / (mark.view - 2.0 * padding)).min(max_scale);
         let left = if local_lead > 0.0 {
             local_lead
         } else {
@@ -929,10 +902,10 @@ fn sidebar(s: &Lyra, leading: f32, width: f32, overlay: bool, above_bar: bool, t
             .child(
                 row()
                     .key("sidebar-head")
-                    .h(42.0)
+                    .h(TOP)
                     .w_full()
                     .pl(left)
-                    .pr(8.0)
+                    .pr(10.0)
                     .center_y()
                     .window_drag()
                     .child(wordmark)
@@ -978,7 +951,7 @@ fn sidebar(s: &Lyra, leading: f32, width: f32, overlay: bool, above_bar: bool, t
                         .fill(t.sep)
                         .a11y_hidden(),
                 )
-                .child(el().w_full().pt(7.0).pb(8.0).child(nav_row(
+                .child(el().w_full().pt(7.0).pb(10.0).child(nav_row(
                     s,
                     "nav-settings",
                     "Settings",
@@ -987,30 +960,28 @@ fn sidebar(s: &Lyra, leading: f32, width: f32, overlay: bool, above_bar: bool, t
                     t,
                 ))),
         );
-    glass(
+    let pane = kit::docked_pane(
         el().key("sidebar")
-            .pin(
-                Some(INSET),
-                Some(INSET),
-                None,
-                Some(if above_bar {
-                    player::bar_clear_bottom(s.playbar_style)
-                } else {
-                    INSET
-                }),
-            )
+            .pin(Some(0.0), Some(0.0), None, Some(0.0))
             .w(width)
-            .clip_rounded(PANEL_R)
-            .transition(
-                Transition::offset(-(width + INSET * 2.0), 0.0).combined(Transition::opacity()),
-            )
+            .transition(Transition::offset(-width, 0.0).combined(Transition::opacity()))
             .transition_motion(theme::GLIDE, theme::GLIDE_EXIT)
             .motion(theme::GLIDE)
             .child(inner),
-        PANEL_R,
-        Tint::Panel,
+        Side::Right,
+        overlay,
         t,
-    )
+    );
+    if overlay {
+        pane.box_shadow(rune::Shadow::core_animation(
+            8.0,
+            0.0,
+            24.0,
+            Color::BLACK.alpha(if t.dark { 0.42 } else { 0.18 }),
+        ))
+    } else {
+        pane
+    }
 }
 
 #[cfg(test)]
@@ -1498,7 +1469,7 @@ mod tests {
 mod frame_tests {
     use rune::{ChromeInsets, Env, Runtime, WindowActions, WindowManagerState};
 
-    use super::{INSET, TOP};
+    use super::TOP;
     use crate::app::{Lyra, Page, Panel, Saved};
     use crate::backend::Backend;
 
@@ -1584,7 +1555,8 @@ mod frame_tests {
             WindowActions::default(),
         );
         let panel = rect(&rt, "inspector").expect("inspector");
-        assert_eq!(panel[1], INSET);
+        assert_eq!(panel[1], 0.0);
+        assert!((panel[3] - 800.0).abs() < 0.5);
         let caption = rect(&rt, "breeze-caption").expect("buttons");
         let close = rect(&rt, "close-drawer").expect("close");
         assert!(clear_of(caption, close), "{caption:?} vs {close:?}");
@@ -1601,7 +1573,8 @@ mod frame_tests {
             WindowActions::default(),
         );
         let panel = rect(&rt, "inspector").expect("inspector");
-        assert_eq!(panel[1], INSET);
+        assert_eq!(panel[1], 0.0);
+        assert!((panel[3] - 800.0).abs() < 0.5);
         let close = rect(&rt, "close-drawer").expect("close");
         assert!(close[0] + close[2] <= W - room, "{close:?}");
         assert!(rect(&rt, "breeze-caption").is_none());

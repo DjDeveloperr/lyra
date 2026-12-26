@@ -25,7 +25,7 @@ use crate::ui::kit::{
     section_title,
 };
 use crate::ui::menu::{self, MenuTarget};
-use crate::ui::{BOTTOM_CLEAR, INSET, TOP};
+use crate::ui::{BOTTOM_CLEAR, TOP};
 
 const PAD: f32 = 32.0;
 
@@ -36,11 +36,7 @@ fn page_pad(avail_w: f32) -> f32 {
 /// Content width and the right inset. An open inspector reserves its own width so the
 /// hero's title and Play button are not laid out underneath it.
 fn column_box(avail_w: f32, pad: f32, panel_w: f32) -> (f32, f32) {
-    let trail = if panel_w > 0.0 {
-        (panel_w + INSET + 16.0).max(pad)
-    } else {
-        pad
-    };
+    let trail = if panel_w > 0.0 { panel_w + pad } else { pad };
     ((avail_w - pad - trail).max(200.0), trail)
 }
 

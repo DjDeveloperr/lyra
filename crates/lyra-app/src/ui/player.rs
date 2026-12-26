@@ -6,8 +6,8 @@ use std::f32::consts::PI;
 
 use lyra_core::{StreamQuality, Track};
 use rune::{
-    Beat, Color, Cursor, El, Icon, LoopSpec, Phase, Sequence, Shadow, SurfaceFit, Transition, col,
-    el, memo, row, text,
+    Beat, Color, Cursor, El, Icon, LoopSpec, Phase, Sequence, Shadow, Side, SurfaceFit, Transition,
+    col, el, memo, row, text,
 };
 
 use crate::app::{LibTab, Lyra, Page, Panel, PlaybarStyle};
@@ -20,26 +20,26 @@ use crate::ui::kit::{
 };
 use crate::ui::lyrics_options;
 use crate::ui::menu::{self, MenuTarget};
-use crate::ui::{BAR_H, INSET, PANEL_R, TOP};
+use crate::ui::{BAR_BOTTOM, BAR_H, BAR_MARGIN_X, TOP};
 
 const NP_ART: &str = "np-art";
 /// Shared label for live stream radio stations across all player chrome surfaces.
 const LIVE_STATION_LABEL: &str = "Live radio · Not yet supported";
 
-/// Outer corner radius of the bottom playback bar, matching the sidebar and inspector (`PANEL_R`).
-const BAR_R: f32 = PANEL_R;
-/// Uniform frame inset around the playback bar artwork on top, bottom, and left edges (`8pt`).
-const BAR_ART_INSET: f32 = 8.0;
-/// Rounded artwork corner radius inside the bottom playback bar.
-const BAR_ART_R: f32 = 6.0;
-/// Square album/song artwork size in the playback bar (`60 - 16 = 44pt`).
+/// Outer corner radius of the elevated floating bottom playback capsule.
+const BAR_R: f32 = 22.0;
+/// Uniform frame inset around the playback bar artwork on top, bottom, and left edges (`9pt`).
+const BAR_ART_INSET: f32 = 9.0;
+/// Concentric rounded artwork corner radius inside the bottom playback bar (`22 - 9 = 13pt`).
+const BAR_ART_R: f32 = BAR_R - BAR_ART_INSET;
+/// Square album/song artwork size in the playback bar (`66 - 18 = 48pt`).
 const BAR_ART_SIDE: f32 = BAR_H - 2.0 * BAR_ART_INSET;
-/// Floating macOS 26 Tahoe Liquid Glass Apple Music playback capsule dimensions (`56pt` pill).
-const TAHOE_BAR_H: f32 = 56.0;
+/// Floating macOS 26/27 Apple Music Liquid Glass playback capsule dimensions (`60pt` pill).
+const TAHOE_BAR_H: f32 = 60.0;
 const TAHOE_BAR_R: f32 = TAHOE_BAR_H / 2.0;
 const TAHOE_MAX_W: f32 = 980.0;
-const TAHOE_ART_SIDE: f32 = 40.0;
-const TAHOE_ART_R: f32 = 9.0;
+const TAHOE_ART_SIDE: f32 = 42.0;
+const TAHOE_ART_R: f32 = 12.0;
 
 static HEART_OUTLINE: Icon = Icon {
     name: "heart-outline",
@@ -245,35 +245,35 @@ fn busy_page(s: &Lyra) -> bool {
 /// Subtle bottom-edge fade covering the floating gap beneath [`PlaybarStyle::Floating`] so
 /// scrolled page slivers never peek beneath the capsule while preserving Liquid Glass blur
 /// across the bar itself.
-pub fn floating_bottom_mask(lead: f32, t: Theme) -> El {
+pub fn floating_bottom_mask(lead: f32, trail: f32, t: Theme) -> El {
     el().key("player-bottom-mask")
-        .pin(Some(lead), None, Some(0.0), Some(0.0))
-        .h(INSET + 16.0)
+        .pin(Some(lead), None, Some(trail), Some(0.0))
+        .h(BAR_BOTTOM + 16.0)
         .linear_gradient(0.0, [(0.0, t.bg), (0.45, t.bg), (1.0, t.bg.alpha(0.0))])
         .a11y_hidden()
 }
 
-/// Bottom clearance reserved for the active playback bar style (`inspector`, `toast`, etc.).
+/// Bottom clearance reserved for the active playback bar style (`toast`, etc.).
 pub const fn bar_clear_bottom(style: PlaybarStyle) -> f32 {
     match style {
-        PlaybarStyle::Floating => BAR_H + INSET * 2.0,
-        PlaybarStyle::MacOs => TAHOE_BAR_H + INSET * 2.0,
+        PlaybarStyle::Floating => BAR_H + BAR_BOTTOM + 10.0,
+        PlaybarStyle::MacOs => TAHOE_BAR_H + BAR_BOTTOM + 10.0,
     }
 }
 
 /// Bottom playback bar, dispatched between Lyra's full-width Liquid Glass capsule and the
-/// centered floating macOS 26 Tahoe Apple Music Liquid Glass pill.
-pub fn bar(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
+/// centered floating macOS Apple Music Liquid Glass pill.
+pub fn bar(s: &Lyra, lead: f32, trail: f32, width: f32, t: Theme) -> El {
     match s.playbar_style {
-        PlaybarStyle::Floating => bar_floating(s, lead, width, t),
-        PlaybarStyle::MacOs => bar_macos(s, lead, width, t),
+        PlaybarStyle::Floating => bar_floating(s, lead, trail, width, t),
+        PlaybarStyle::MacOs => bar_macos(s, lead, trail, width, t),
     }
 }
 
 /// The floating player: artwork, title, artist and quick favourite on the left; primary transport
 /// over a refined scrubber in the middle; precision audio readout, volume and panel controls on
 /// the right.
-fn bar_floating(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
+fn bar_floating(s: &Lyra, lead: f32, trail: f32, width: f32, t: Theme) -> El {
     let compact = width < 1150.0;
     let show_favorite = width >= 680.0;
     let show_quality = width >= 720.0;
@@ -298,8 +298,7 @@ fn bar_floating(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
         .key("bar-centre")
         .w(transport_w)
         .shrink()
-        .pt(1.0)
-        .gap(3.0)
+        .gap(4.0)
         .items_center()
         .opacity(if s.now.is_some() || live_stream {
             1.0
@@ -310,7 +309,7 @@ fn bar_floating(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
         .child(if live_stream {
             el().key("bar-live")
                 .w_full()
-                .h(12.0)
+                .h(13.0)
                 .center()
                 .child(kit::label("Live", theme::NUM_TINY, t.text2))
         } else {
@@ -381,7 +380,7 @@ fn bar_floating(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
                 menu::more_button(
                     "bar-more".into(),
                     "Player options",
-                    28.0,
+                    30.0,
                     MenuTarget::Player,
                     t.text2,
                     t,
@@ -391,11 +390,16 @@ fn bar_floating(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
 
     let bar_row = row()
         .key("player")
-        .pin(Some(lead + INSET), None, Some(INSET), Some(INSET))
+        .pin(
+            Some(lead + BAR_MARGIN_X),
+            None,
+            Some(trail + BAR_MARGIN_X),
+            Some(BAR_BOTTOM),
+        )
         .h(BAR_H)
         .pl(BAR_ART_INSET)
-        .pr(12.0)
-        .gap(if compact { 8.0 } else { 18.0 })
+        .pr(14.0)
+        .gap(if compact { 10.0 } else { 18.0 })
         .center_y()
         .clip_rounded(BAR_R)
         .motion(theme::GLIDE)
@@ -415,7 +419,7 @@ fn bar_floating(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
 /// surface hovering above the bottom edge of the content pane with transport on the left (bare
 /// Play/Pause glyph, no circle), open Liquid Glass Now Playing block + sleek scrubber in the
 /// center (no boxed pre-Tahoe LCD cutout), and volume + utility controls on the right.
-fn bar_macos(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
+fn bar_macos(s: &Lyra, lead: f32, trail: f32, width: f32, t: Theme) -> El {
     let pill_w = width.min(TAHOE_MAX_W);
     let side_margin = ((width - pill_w) * 0.5).max(0.0);
     let compact = pill_w < 840.0;
@@ -498,10 +502,10 @@ fn bar_macos(s: &Lyra, lead: f32, width: f32, t: Theme) -> El {
     let mut bar_row = row()
         .key("player")
         .pin(
-            Some(lead + INSET + side_margin),
+            Some(lead + BAR_MARGIN_X + side_margin),
             None,
-            Some(INSET + side_margin),
-            Some(INSET),
+            Some(trail + BAR_MARGIN_X + side_margin),
+            Some(BAR_BOTTOM),
         )
         .h(TAHOE_BAR_H)
         .pl(if compact { 12.0 } else { 16.0 })
@@ -553,10 +557,10 @@ fn macos_transport(s: &Lyra, show_secondary: bool, compact: bool, t: Theme) -> E
     let play_btn = play_pause_btn(
         "play-pause",
         playing,
+        36.0,
         34.0,
-        32.0,
-        16.0,
-        21.0,
+        17.0,
+        24.0,
         ink,
         t.glass.hover,
         t.press,
@@ -564,24 +568,24 @@ fn macos_transport(s: &Lyra, show_secondary: bool, compact: bool, t: Theme) -> E
     row()
         .key("transport")
         .gap(if compact { 2.0 } else { 4.0 })
-        .h(34.0)
+        .h(36.0)
         .center_y()
         .child_opt(show_secondary.then(|| {
             transport_toggle("shuffle", &icons::SHUFFLE, s.queue.shuffle(), "Shuffle", t)
                 .on_press(|s: &mut Lyra| s.toggle_shuffle())
         }))
         .child(
-            icon_btn("prev", &icons::PREV, 15.5, ink, "Previous", t)
-                .size(28.0, 28.0)
-                .radius(14.0)
+            icon_btn("prev", &icons::PREV, 18.0, ink, "Previous", t)
+                .size(32.0, 32.0)
+                .radius(16.0)
                 .hover(t.glass.hover)
                 .on_press(|s: &mut Lyra| s.prev()),
         )
         .child(play_btn)
         .child(
-            icon_btn("next", &icons::NEXT, 15.5, ink, "Next", t)
-                .size(28.0, 28.0)
-                .radius(14.0)
+            icon_btn("next", &icons::NEXT, 18.0, ink, "Next", t)
+                .size(32.0, 32.0)
+                .radius(16.0)
                 .hover(t.glass.hover)
                 .on_press(|s: &mut Lyra| s.next()),
         )
@@ -849,7 +853,7 @@ fn bar_panel_btn(
     label: &str,
     t: Theme,
 ) -> El {
-    let btn = button_box(key, 28.0, 28.0, 14.0, label)
+    let btn = button_box(key, 30.0, 30.0, 15.0, label)
         .checked(active)
         .hover(t.glass.hover)
         .press(t.press)
@@ -865,7 +869,7 @@ fn bar_panel_btn(
         })
         .child(ic(
             icon_,
-            15.0,
+            16.0,
             if active { t.accent_text } else { t.text2 },
         ));
     if active {
@@ -877,7 +881,7 @@ fn bar_panel_btn(
 }
 
 fn bar_favorite_btn(s: &Lyra, tr: &Track, t: Theme) -> El {
-    bar_favorite_btn_sized(s, tr, 28.0, 14.5, t)
+    bar_favorite_btn_sized(s, tr, 30.0, 15.5, t)
 }
 
 fn bar_favorite_btn_sized(s: &Lyra, tr: &Track, side: f32, icon_size: f32, t: Theme) -> El {
@@ -1194,14 +1198,14 @@ fn repeat_meta(repeat: Repeat) -> (&'static rune::Icon, &'static str) {
 }
 
 fn transport_toggle(key: &str, icon_: &'static Icon, on: bool, label: &str, t: Theme) -> El {
-    let mut btn = button_box(key, 28.0, 28.0, 14.0, label)
+    let mut btn = button_box(key, 30.0, 30.0, 15.0, label)
         .checked(on)
         .hover(t.glass.hover)
         .press(t.press)
         .press_scale(0.92)
         .motion(theme::SNAP)
         .child(
-            ic(icon_, 13.5, if on { t.accent_text } else { t.text2 })
+            ic(icon_, 15.0, if on { t.accent_text } else { t.text2 })
                 .offset(0.0, if on { -1.5 } else { 0.0 }),
         );
     if on {
@@ -1209,7 +1213,7 @@ fn transport_toggle(key: &str, icon_: &'static Icon, on: bool, label: &str, t: T
             .fill(t.accent.alpha(if t.dark { 0.16 } else { 0.10 }))
             .border(t.hair, t.accent.alpha(if t.dark { 0.28 } else { 0.20 }))
             .child(
-                el().absolute(12.5, 22.0)
+                el().absolute(13.5, 24.0)
                     .size(3.0, 3.0)
                     .radius(1.5)
                     .fill(t.accent_text)
@@ -1228,35 +1232,35 @@ fn bar_transport(s: &Lyra, show_secondary: bool, compact: bool, t: Theme) -> El 
     let play_btn = play_pause_btn(
         "play-pause",
         playing,
-        34.0,
-        30.0,
-        8.0,
-        21.0,
+        38.0,
+        36.0,
+        18.0,
+        25.0,
         ink,
         t.glass.hover,
         t.press,
     );
     row()
         .key("transport")
-        .gap(if compact { 6.0 } else { 10.0 })
-        .h(32.0)
+        .gap(if compact { 6.0 } else { 11.0 })
+        .h(36.0)
         .center_y()
         .child_opt(show_secondary.then(|| {
             transport_toggle("shuffle", &icons::SHUFFLE, s.queue.shuffle(), "Shuffle", t)
                 .on_press(|s: &mut Lyra| s.toggle_shuffle())
         }))
         .child(
-            icon_btn("prev", &icons::PREV, 16.0, ink, "Previous", t)
-                .size(30.0, 30.0)
-                .radius(15.0)
+            icon_btn("prev", &icons::PREV, 19.0, ink, "Previous", t)
+                .size(34.0, 34.0)
+                .radius(17.0)
                 .hover(t.glass.hover)
                 .on_press(|s: &mut Lyra| s.prev()),
         )
         .child(play_btn)
         .child(
-            icon_btn("next", &icons::NEXT, 16.0, ink, "Next", t)
-                .size(30.0, 30.0)
-                .radius(15.0)
+            icon_btn("next", &icons::NEXT, 19.0, ink, "Next", t)
+                .size(34.0, 34.0)
+                .radius(17.0)
                 .hover(t.glass.hover)
                 .on_press(|s: &mut Lyra| s.next()),
         )
@@ -1282,8 +1286,8 @@ fn bar_scrubber(s: &Lyra, narrow: bool, t: Theme) -> El {
         "np-progress",
         "bar-track",
         "bar-fill",
-        12.0,
-        3.5,
+        13.0,
+        4.0,
         t.track,
         rail_hover,
         t.accent,
@@ -1292,7 +1296,7 @@ fn bar_scrubber(s: &Lyra, narrow: bool, t: Theme) -> El {
     row()
         .key("bar-scrub")
         .w_full()
-        .h(12.0)
+        .h(13.0)
         .gap(if narrow { 5.0 } else { 8.0 })
         .center_y()
         .child(clock_label("bar-elapsed", &elapsed, &s.progress.elapsed, t.text2).offset(0.0, -0.5))
@@ -1403,27 +1407,21 @@ pub(super) fn volume_slider(
 const INSPECTOR_BUTTONS: f32 = 60.0;
 const INSPECTOR_TITLE: f32 = 120.0;
 
-/// A floating glass inspector on the right, full height above the player capsule, as Music's side
-/// panels are. `trail` is the room the window's own buttons take from the window's right edge,
-/// over the panel's top-right corner: the header keeps its title and close button clear of them.
+/// A flat full-height docked inspector on the right (macOS 27 style) for Lyrics and Playing Next.
+/// `trail` is the room the window's own buttons take from the window's right edge, over the
+/// panel's top-right corner: the header keeps its title and close button clear of them.
 pub fn inspector(s: &Lyra, w: f32, trail: f32, t: Theme) -> El {
     let (fade_in, fade_out) = theme::page_fade();
     let (title, body) = drawer_body(s, s.panel, w, 18.0, t);
-    // Clear of the window buttons by the header's own 10-point margin. Where that leaves too
+    // Clear of the window buttons by the header's own 12-point margin. Where that leaves too
     // little room for the title, the header moves down below the buttons instead.
-    let clear = (trail - INSET).max(0.0);
-    let header_below = clear > 0.0 && w - 18.0 - 10.0 - clear - INSPECTOR_BUTTONS < INSPECTOR_TITLE;
-    let head_pr = if header_below { 10.0 } else { 10.0 + clear };
-    glass(
+    let clear = trail.max(0.0);
+    let header_below = clear > 0.0 && w - 18.0 - 12.0 - clear - INSPECTOR_BUTTONS < INSPECTOR_TITLE;
+    let head_pr = if header_below { 12.0 } else { 12.0 + clear };
+    kit::docked_pane(
         el().key("inspector")
-            .pin(
-                None,
-                Some(INSET),
-                Some(INSET),
-                Some(bar_clear_bottom(s.playbar_style)),
-            )
+            .pin(None, Some(0.0), Some(0.0), Some(0.0))
             .w(w)
-            .clip_rounded(PANEL_R)
             .transition(Transition::offset(28.0, 0.0).combined(Transition::opacity()))
             .transition_motion(theme::GLIDE, theme::GLIDE_EXIT)
             .child(
@@ -1431,15 +1429,16 @@ pub fn inspector(s: &Lyra, w: f32, trail: f32, t: Theme) -> El {
                     .w_full()
                     .h_full()
                     .min_h(0.0)
-                    .child_opt(header_below.then(|| el().h(TOP - INSET).a11y_hidden()))
+                    .child_opt(header_below.then(|| el().h(TOP).a11y_hidden()))
                     .child(
                         row()
                             .key("inspector-head")
-                            .h(TOP - INSET)
+                            .h(TOP)
                             .w_full()
                             .pl(18.0)
                             .pr(head_pr)
                             .center_y()
+                            .window_drag()
                             .border_sides([0.0, 0.0, t.hair, 0.0], t.sep_subtle)
                             .child(text(title).font(theme::H3).color(t.text).grow(1.0))
                             .child_opt((s.panel == Panel::Lyrics).then(|| {
@@ -1460,7 +1459,7 @@ pub fn inspector(s: &Lyra, w: f32, trail: f32, t: Theme) -> El {
                             ),
                     )
                     .child(
-                        // Lyrics and the queue trade places inside the same glass.
+                        // Lyrics and the queue trade places inside the same docked pane.
                         el().key("inspector-body")
                             .w_full()
                             .grow(1.0)
@@ -1474,8 +1473,8 @@ pub fn inspector(s: &Lyra, w: f32, trail: f32, t: Theme) -> El {
                             ),
                     ),
             ),
-        PANEL_R,
-        Tint::Panel,
+        Side::Left,
+        false,
         t,
     )
 }
@@ -2965,7 +2964,6 @@ mod tests {
     fn bar_artwork_has_uniform_concentric_frame_inset() {
         use rune::{Env, Runtime};
 
-        assert_eq!(BAR_R, PANEL_R);
         assert_eq!(BAR_R - BAR_ART_R, BAR_ART_INSET);
         assert_eq!(BAR_ART_SIDE, BAR_H - 2.0 * BAR_ART_INSET);
 
@@ -3005,7 +3003,7 @@ mod tests {
         assert!((art.rect[2] - BAR_ART_SIDE).abs() < 0.5);
         assert!((art.rect[3] - BAR_ART_SIDE).abs() < 0.5);
 
-        let mask = floating_bottom_mask(238.0, Theme::resolve(true, 1.0, Default::default()));
+        let mask = floating_bottom_mask(228.0, 0.0, Theme::resolve(true, 1.0, Default::default()));
         let _ = mask;
     }
 
@@ -3060,7 +3058,8 @@ mod tests {
 
         for (w, h, expect_quality) in [
             (1440.0, 900.0, true),
-            (800.0, 600.0, true),
+            (1024.0, 640.0, true),
+            (800.0, 600.0, false),
             (560.0, 520.0, false),
         ] {
             let mut s = fullscreen_player();
@@ -3095,8 +3094,8 @@ mod tests {
                 "Tahoe bar height at {w}x{h}: {bar_r:?}"
             );
             assert!(
-                ((bar_r[1] + bar_r[3]) - (h - INSET)).abs() < 0.5,
-                "Tahoe bar should float INSET above bottom at {w}x{h}: {bar_r:?}"
+                ((bar_r[1] + bar_r[3]) - (h - BAR_BOTTOM)).abs() < 0.5,
+                "Tahoe bar should float BAR_BOTTOM above bottom at {w}x{h}: {bar_r:?}"
             );
             if w >= 1440.0 {
                 assert!(
@@ -3144,9 +3143,9 @@ mod tests {
                 );
             }
 
-            // Bare Play/Pause button has rectangular non-circular geometry (34x32, no circle).
+            // Bare Play/Pause button has rectangular non-circular geometry (36x34, no circle).
             let play_r = find_rect("play-pause");
-            assert!((play_r[2] - 34.0).abs() < 0.5 && (play_r[3] - 32.0).abs() < 0.5);
+            assert!((play_r[2] - 36.0).abs() < 0.5 && (play_r[3] - 34.0).abs() < 0.5);
 
             // Pairwise overlap check across all interactive/text leaves inside root/player.
             let leaves: Vec<_> = elems
