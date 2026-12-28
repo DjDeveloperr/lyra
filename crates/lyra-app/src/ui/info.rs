@@ -1,4 +1,4 @@
-//! Song "Get Info" sheet: clean macOS 26 Tahoe inspector showing track metadata and live
+//! Song "Get Info" sheet: clean Liquid Glass inspector showing track metadata and live
 //! stream quality (codec, bit depth, sample rate).
 
 use std::borrow::Cow;

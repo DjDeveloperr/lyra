@@ -121,7 +121,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Offline Mode (Beta) and offline playback for downloads. Uploaded iCloud Music Library songs, downloaded artwork, and browsing the Downloaded view work with zero internet connection indefinitely, and downloaded Apple Music catalog tracks keep playing offline for about 4 hours while Apple's cached FairPlay key stays valid. See `OFFLINE_PLAYBACK.md`.
 - Built-in color themes (Midnight, Nord, Catppuccin Mocha, Catppuccin Latte, Rosé Pine, Gruvbox Dark and Solarized Dark), user JSON theme palettes in `~/.config/lyra/themes/`, and custom `#RRGGBB` accent hex colors with automatic contrast clamping.
 - Eight built-in lyrics font presets (Sans, Serif, Poetic, Editorial, Display, Script, Rounded and Mono), plus custom system font selection and local `.ttf`, `.otf` and `.ttc` font loading from `~/.config/lyra/fonts/`.
-- Centered floating Apple Music playback bar style modeled on macOS Tahoe Liquid Glass, selectable alongside Lyra's full-width playback bar in Settings under Appearance.
+- Centered floating Liquid Glass playback bar style, selectable alongside Lyra's full-width playback bar in Settings under Appearance.
 - Rule-based Smart Playlists (Beta) with built-in presets, a rule editor, play-count statistics, and Apple Music export.
 - Duplicate Finder (Beta) to spot and clean up repeated songs in playlists and your library.
 - Inside-playlist sorting and filtering, plus a Grid and List view toggle on the Playlists page.

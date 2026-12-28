@@ -1,4 +1,4 @@
-//! Duplicate Finder modal sheet: clean macOS Tahoe-style dialog for reviewing
+//! Duplicate Finder modal sheet: clean Liquid Glass dialog for reviewing
 //! exact and fuzzy duplicate tracks, comparing audio quality tiers, toggling
 //! Keep/Remove per copy, removing/hiding duplicates, and saving deduplicated playlists.
 

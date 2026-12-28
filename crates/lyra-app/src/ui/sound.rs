@@ -1,5 +1,5 @@
 //! Audio output device picker (playbar popover + Settings), Settings → Playback card,
-//! and the compact Tahoe-style 10-band Equalizer sheet.
+//! and the compact Liquid Glass 10-band Equalizer sheet.
 
 use std::borrow::Cow;
 

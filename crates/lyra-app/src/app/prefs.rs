@@ -131,7 +131,7 @@ pub struct Saved {
     pub custom_theme: Option<String>,
     pub accent: crate::theme::Accent,
     pub sidebar_logo: SidebarLogo,
-    /// Bottom playback bar style: floating Liquid Glass capsule or macOS Tahoe floating pill.
+    /// Bottom playback bar style: floating Liquid Glass capsule or centered floating pill.
     #[serde(default)]
     pub playbar_style: PlaybarStyle,
     /// Typography preset for Lyrics sidebar and full-screen Now Playing.

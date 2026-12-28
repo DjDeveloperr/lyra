@@ -241,7 +241,7 @@ def check_one(job):
                     f"text-crushed: {p} w={r[2]:.1f} text_w={ts[0]:.1f} text={txt!r}"
                 )
 
-    # 4. Player capsule internal overlap check (covers both Lyra floating & Tahoe macOS bars)
+    # 4. Player capsule internal overlap check (covers both Lyra floating & centered pill bars)
     player_elems = [
         e for e in elems if not is_hidden(e) and e.get("path", "").startswith("root/player/")
     ]

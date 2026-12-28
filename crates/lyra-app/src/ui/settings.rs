@@ -1054,7 +1054,7 @@ fn appearance_card(s: &Lyra, t: Theme) -> El {
         .gap(4.0)
         .child(setting_row("Playback bar", playbar_style, t))
         .child(kit::label_wrap(
-            "Choose Lyra's full-width capsule or Apple Music's centered macOS Tahoe Liquid Glass pill.",
+            "Choose Lyra's full-width capsule or the centered floating Liquid Glass pill.",
             theme::SMALL,
             t.text3,
         ));

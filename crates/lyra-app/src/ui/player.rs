@@ -34,12 +34,12 @@ const BAR_ART_INSET: f32 = 9.0;
 const BAR_ART_R: f32 = BAR_R - BAR_ART_INSET;
 /// Square album/song artwork size in the playback bar (`66 - 18 = 48pt`).
 const BAR_ART_SIDE: f32 = BAR_H - 2.0 * BAR_ART_INSET;
-/// Floating macOS 26/27 Apple Music Liquid Glass playback capsule dimensions (`60pt` pill).
-const TAHOE_BAR_H: f32 = 60.0;
-const TAHOE_BAR_R: f32 = TAHOE_BAR_H / 2.0;
-const TAHOE_MAX_W: f32 = 980.0;
-const TAHOE_ART_SIDE: f32 = 42.0;
-const TAHOE_ART_R: f32 = 12.0;
+/// Floating Liquid Glass playback capsule dimensions (`60pt` pill).
+const PILL_BAR_H: f32 = 60.0;
+const PILL_BAR_R: f32 = PILL_BAR_H / 2.0;
+const PILL_MAX_W: f32 = 980.0;
+const PILL_ART_SIDE: f32 = 42.0;
+const PILL_ART_R: f32 = 12.0;
 
 pub(super) static HEART_OUTLINE: Icon = Icon {
     name: "heart-outline",
@@ -261,7 +261,7 @@ pub fn floating_bottom_mask(lead: f32, trail: f32, t: Theme) -> El {
 pub const fn bar_clear_bottom(style: PlaybarStyle) -> f32 {
     match style {
         PlaybarStyle::Floating => BAR_H + BAR_BOTTOM + 10.0,
-        PlaybarStyle::MacOs => TAHOE_BAR_H + BAR_BOTTOM + 10.0,
+        PlaybarStyle::MacOs => PILL_BAR_H + BAR_BOTTOM + 10.0,
     }
 }
 
@@ -419,12 +419,12 @@ fn bar_floating(s: &Lyra, lead: f32, trail: f32, width: f32, t: Theme) -> El {
     }
 }
 
-/// Floating macOS 26 Tahoe Apple Music Liquid Glass playback capsule: centered detached full-pill
+/// Floating Liquid Glass playback capsule: centered detached full-pill
 /// surface hovering above the bottom edge of the content pane with transport on the left (bare
 /// Play/Pause glyph, no circle), open Liquid Glass Now Playing block + sleek scrubber in the
-/// center (no boxed pre-Tahoe LCD cutout), and volume + utility controls on the right.
+/// center (no boxed LCD cutout), and volume + utility controls on the right.
 fn bar_macos(s: &Lyra, lead: f32, trail: f32, width: f32, t: Theme) -> El {
-    let pill_w = width.min(TAHOE_MAX_W);
+    let pill_w = width.min(PILL_MAX_W);
     let side_margin = ((width - pill_w) * 0.5).max(0.0);
     let compact = pill_w < 840.0;
     let show_secondary = pill_w >= 690.0;
@@ -451,7 +451,7 @@ fn bar_macos(s: &Lyra, lead: f32, trail: f32, width: f32, t: Theme) -> El {
         })
         .child(macos_transport(s, show_secondary, compact, t));
 
-    let center = tahoe_now_playing(
+    let center = pill_now_playing(
         s,
         live_stream,
         show_quality,
@@ -511,12 +511,12 @@ fn bar_macos(s: &Lyra, lead: f32, trail: f32, width: f32, t: Theme) -> El {
             Some(trail + BAR_MARGIN_X + side_margin),
             Some(BAR_BOTTOM),
         )
-        .h(TAHOE_BAR_H)
+        .h(PILL_BAR_H)
         .pl(if compact { 12.0 } else { 16.0 })
         .pr(if compact { 10.0 } else { 14.0 })
         .gap(if compact { 8.0 } else { 12.0 })
         .center_y()
-        .clip_rounded(TAHOE_BAR_R)
+        .clip_rounded(PILL_BAR_R)
         .motion(theme::GLIDE)
         .child(left);
     if show_dividers {
@@ -530,14 +530,14 @@ fn bar_macos(s: &Lyra, lead: f32, trail: f32, width: f32, t: Theme) -> El {
         bar_row = bar_row.child(right);
     }
 
-    let capsule = glass(bar_row, TAHOE_BAR_R, Tint::Bar, t).box_shadow(Shadow::core_animation(
+    let capsule = glass(bar_row, PILL_BAR_R, Tint::Bar, t).box_shadow(Shadow::core_animation(
         0.0,
         12.0,
         28.0,
         Color::BLACK.alpha(if t.dark { 0.40 } else { 0.16 }),
     ));
     if !t.glass.solid {
-        // Tahoe Liquid Glass tint: luminous translucent frost that preserves legibility over
+        // Liquid Glass tint: luminous translucent frost that preserves legibility over
         // bright album covers and scrolling grids without washing out.
         let boost = if busy_page(s) {
             if t.dark { 0.08 } else { 0.07 }
@@ -599,7 +599,7 @@ fn macos_transport(s: &Lyra, show_secondary: bool, compact: bool, t: Theme) -> E
         }))
 }
 
-fn tahoe_now_playing(
+fn pill_now_playing(
     s: &Lyra,
     live_stream: bool,
     show_quality: bool,
@@ -614,7 +614,7 @@ fn tahoe_now_playing(
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .h(TAHOE_BAR_H)
+        .h(PILL_BAR_H)
         .gap(10.0)
         .center_y();
 
@@ -629,9 +629,9 @@ fn tahoe_now_playing(
                     artwork(
                         s,
                         session.station.artwork.as_ref(),
-                        TAHOE_ART_SIDE,
-                        TAHOE_ART_SIDE,
-                        TAHOE_ART_R,
+                        PILL_ART_SIDE,
+                        PILL_ART_SIDE,
+                        PILL_ART_R,
                         t,
                     )
                     .key("station-art"),
@@ -671,9 +671,9 @@ fn tahoe_now_playing(
 
     let art = el()
         .key("bar-art")
-        .size(TAHOE_ART_SIDE, TAHOE_ART_SIDE)
+        .size(PILL_ART_SIDE, PILL_ART_SIDE)
         .shrink()
-        .radius(TAHOE_ART_R)
+        .radius(PILL_ART_R)
         .continuous_corners()
         .shadow(1.5, 5.0, t.shadow_soft)
         .hover_group()
@@ -682,13 +682,13 @@ fn tahoe_now_playing(
         .focusable(true)
         .on_press(|s: &mut Lyra| s.open_fullscreen())
         .child(
-            automix::cover(s, TAHOE_ART_SIDE, TAHOE_ART_SIDE, TAHOE_ART_R, true, t)
+            automix::cover(s, PILL_ART_SIDE, PILL_ART_SIDE, PILL_ART_R, true, t)
                 .matched(NP_ART)
                 .matched_motion(theme::FLIGHT),
         )
         .child(
             pin_fill(el())
-                .radius(TAHOE_ART_R)
+                .radius(PILL_ART_R)
                 .continuous_corners()
                 .center()
                 .fill(Color::BLACK.alpha(0.42))
@@ -705,7 +705,7 @@ fn tahoe_now_playing(
 
     let inline_actions = has_inline_actions.then(|| {
         row()
-            .key("tahoe-inline-actions")
+            .key("pill-inline-actions")
             .shrink()
             .gap(3.0)
             .center_y()
@@ -755,7 +755,7 @@ fn tahoe_now_playing(
         ));
 
     let top_row = row()
-        .key("tahoe-top-row")
+        .key("pill-top-row")
         .w_full()
         .min_w(0.0)
         .gap(6.0)
@@ -783,7 +783,7 @@ fn tahoe_now_playing(
     };
 
     let body = col()
-        .key("tahoe-now-body")
+        .key("pill-now-body")
         .grow(1.0)
         .shrink()
         .min_w(0.0)
@@ -3424,17 +3424,17 @@ mod tests {
 
             let bar_r = find_rect("player");
             assert!(
-                (bar_r[3] - TAHOE_BAR_H).abs() < 0.5,
-                "Tahoe bar height at {w}x{h}: {bar_r:?}"
+                (bar_r[3] - PILL_BAR_H).abs() < 0.5,
+                "Pill bar height at {w}x{h}: {bar_r:?}"
             );
             assert!(
                 ((bar_r[1] + bar_r[3]) - (h - BAR_BOTTOM)).abs() < 0.5,
-                "Tahoe bar should float BAR_BOTTOM above bottom at {w}x{h}: {bar_r:?}"
+                "Pill bar should float BAR_BOTTOM above bottom at {w}x{h}: {bar_r:?}"
             );
             if w >= 1440.0 {
                 assert!(
-                    (bar_r[2] - TAHOE_MAX_W).abs() < 0.5,
-                    "Tahoe bar should center at max width {TAHOE_MAX_W} on wide windows: {bar_r:?}"
+                    (bar_r[2] - PILL_MAX_W).abs() < 0.5,
+                    "Pill bar should center at max width {PILL_MAX_W} on wide windows: {bar_r:?}"
                 );
             }
 
@@ -3449,8 +3449,8 @@ mod tests {
             );
 
             let art_r = find_rect("bar-art");
-            assert!((art_r[2] - TAHOE_ART_SIDE).abs() < 0.5);
-            assert!((art_r[3] - TAHOE_ART_SIDE).abs() < 0.5);
+            assert!((art_r[2] - PILL_ART_SIDE).abs() < 0.5);
+            assert!((art_r[3] - PILL_ART_SIDE).abs() < 0.5);
             assert!((art_r[0] - now_r[0]).abs() < 1.5);
 
             for key in [

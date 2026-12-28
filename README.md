@@ -152,7 +152,7 @@ steps and dependency details.
 - **Custom accent colors.** Choose one of 6 preset accent dots or enter any `#RRGGBB`
   hex color. Lyra adjusts text contrast automatically so labels stay readable.
 - **Playback bar styles and MiniPlayer.** Switch between Lyra's full-width playback bar
-  and a centered floating Apple Music playback bar modeled on macOS Tahoe Liquid Glass.
+  and a centered floating Liquid Glass playback bar.
   Shrink the app into a square or strip MiniPlayer with `Ctrl+Alt+M`.
 - **Motion, transparency and window frame.** Turn on Reduce motion to use simple
   crossfades and stop background movement in Now Playing, or Reduce transparency to

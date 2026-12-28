@@ -943,7 +943,7 @@ impl Lyra {
         }
     }
 
-    /// Switches between Lyra's floating Liquid Glass capsule and Apple Music's Tahoe floating pill.
+    /// Switches between Lyra's floating Liquid Glass capsule and the centered floating pill.
     pub fn set_playbar_style(&mut self, style: PlaybarStyle) {
         if self.playbar_style == style {
             return;
