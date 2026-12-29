@@ -966,7 +966,7 @@ dependencies = [
 [[package]]
 name = "cupertino-kit"
 version = "0.1.0"
-source = "git+https://github.com/DjDeveloperr/cupertino-kit?rev=4546d7de15b2e02023fb5877b9122911862f7e14#4546d7de15b2e02023fb5877b9122911862f7e14"
+source = "git+https://github.com/DjDeveloperr/cupertino-kit?rev=188e98ec81ec7fa2c03ce85ceab5e9ab8cacb394#188e98ec81ec7fa2c03ce85ceab5e9ab8cacb394"
 dependencies = [
  "cupertino-libglass-shm",
  "lru",
@@ -977,7 +977,7 @@ dependencies = [
 [[package]]
 name = "cupertino-libglass-shm"
 version = "0.1.0"
-source = "git+https://github.com/DjDeveloperr/cupertino-kit?rev=4546d7de15b2e02023fb5877b9122911862f7e14#4546d7de15b2e02023fb5877b9122911862f7e14"
+source = "git+https://github.com/DjDeveloperr/cupertino-kit?rev=188e98ec81ec7fa2c03ce85ceab5e9ab8cacb394#188e98ec81ec7fa2c03ce85ceab5e9ab8cacb394"
 dependencies = [
  "libc",
 ]

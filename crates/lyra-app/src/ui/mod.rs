@@ -88,6 +88,7 @@ fn shell_layout(width: f32, open: bool, overlay_open: bool) -> ShellLayout {
 }
 
 pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
+    let zoom = cupertino_kit::CupertinoCxExt::apply_system_scale(cx);
     s.art.begin_view();
     s.system_reduced_motion.set(cx.system_reduced_motion());
     if s.reduce_motion {
@@ -121,7 +122,7 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
             && !s.mini.active
             && !first_run::shows(s);
         if shell && !t.glass.solid && glass.plugin_alive() {
-            glass.sync_panes(w, h, sh.lead, panel_w, !t.dark);
+            glass.sync_panes_zoomed(w, h, sh.lead, panel_w, zoom, !t.dark);
         } else {
             glass.clear();
         }
