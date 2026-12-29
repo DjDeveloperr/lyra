@@ -99,6 +99,7 @@ pub enum AccountUi {
 }
 
 pub struct SettingsState {
+    pub(super) hub: super::ecosystem::Publisher,
     pub apple_id: TextEdit,
     pub password: SecretInput,
     pub code: TextEdit,
@@ -147,6 +148,7 @@ pub struct SettingsState {
 impl Default for SettingsState {
     fn default() -> Self {
         SettingsState {
+            hub: Default::default(),
             apple_id: TextEdit::new(""),
             password: SecretInput::empty().single_line(),
             code: TextEdit::new(""),
@@ -223,6 +225,7 @@ impl Lyra {
         }
         self.session_expired = true;
         self.clear_library_session(Some(SESSION_EXPIRED));
+        self.publish_account_status();
         self.settings.code = TextEdit::new("");
         let mock = self.be.mock;
         // Clear stored credentials off the UI thread. Do not reload here: the caller
@@ -291,6 +294,10 @@ impl Lyra {
             let active = self.lossless_active();
             let became_active = active && !self.settings.lossless_seen;
             self.settings.lossless_seen = active;
+            self.settings.hub.playback_ready = active;
+            if self.settings.restored || active {
+                self.publish_account_status();
+            }
             if became_active {
                 self.on_lossless_ready();
             }
@@ -581,6 +588,9 @@ impl Lyra {
         self.settings.code_resend = false;
         self.settings.drm = match r {
             Ok(DrmAuthStep::Done) => {
+                self.session_expired = false;
+                self.settings.hub.playback_ready = true;
+                self.publish_account_status();
                 self.settings.password = SecretInput::empty().single_line();
                 self.leave_code_step();
                 self.refresh_lossless();
@@ -628,6 +638,7 @@ impl Lyra {
         }
         self.settings.auto_link_tried = true;
         self.settings.account = AccountUi::Linking;
+        self.publish_account_status();
         let epoch = self.settings.account_epoch;
         let epoch_guard = Arc::clone(&self.settings.account_epoch_guard);
         self.spawn(
@@ -678,6 +689,7 @@ impl Lyra {
                 };
             }
         }
+        self.publish_account_status();
     }
 
     /// A DRM session that survived from an earlier launch (or an older Lyra) also signs the
@@ -702,6 +714,8 @@ impl Lyra {
     pub fn sign_out(&mut self) {
         // A sign-out must not be undone by the next lossless status.
         self.clear_library_session(None);
+        self.settings.hub.playback_ready = false;
+        self.publish_account_status();
         self.stop_playback();
         self.queue.clear();
         self.now = None;
@@ -784,6 +798,7 @@ impl Lyra {
                 s.settings.creds = creds;
                 s.configure_history();
                 s.settings.restored = true;
+                s.publish_account_status();
                 if s.offline_mode {
                     return true;
                 }
@@ -1285,6 +1300,54 @@ mod tests {
             restoring: false,
             detail: detail.into(),
         }
+    }
+
+    #[test]
+    fn status_follows_restore_login_expiry_and_logout_without_credentials() {
+        let tmp = tempfile::tempdir().unwrap();
+        use std::fs;
+        let fake = Arc::new(FakeDrm {
+            needs_code: true,
+            ..Default::default()
+        });
+        let mut app = Lyra::new(Backend::with_playback(fake.clone()), Default::default());
+        app.sync = true;
+        app.settings.hub.directory = Some(tmp.path().to_owned());
+        let read = || {
+            let data = fs::read(tmp.path().join("ecosystem-status.json")).unwrap();
+            let mut json: serde_json::Value = serde_json::from_slice(&data).unwrap();
+            assert!(
+                json.as_object_mut()
+                    .unwrap()
+                    .remove("updated_unix")
+                    .unwrap()
+                    .as_u64()
+                    .unwrap()
+                    > 0
+            );
+            json
+        };
+        let expected = |signed_in: bool, playback: bool, library: bool| {
+            serde_json::json!({
+                "signed_in": signed_in, "playback_ready": playback, "library_ready": library,
+                "storefront": library.then_some("us"), "account_hint": null
+            })
+        };
+        app.boot();
+        assert_eq!(read(), expected(false, false, false));
+        app.settings.apple_id = rune::TextEdit::new("private@example.org");
+        app.settings.password = rune::edit::SecretInput::new("secret");
+        app.sign_in();
+        app.settings.code = rune::TextEdit::new("123456");
+        set_drm(&fake, drm_state(true, "Ready"));
+        app.drm_submit_code();
+        assert_eq!(read(), expected(true, true, true));
+        app.note_session_error(&lyra_core::Error::SessionExpired);
+        assert_eq!(read(), expected(false, true, false));
+        set_drm(&fake, drm_state(false, "Signed out"));
+        app.sign_out();
+        assert_eq!(read(), expected(false, false, false));
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
 
     fn restoring_fake() -> FakeDrm {

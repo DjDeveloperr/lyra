@@ -1881,8 +1881,8 @@ mod tests {
         rt.frame(0.3);
         assert_eq!(rt.state.playbar_style, PlaybarStyle::MacOs);
         let macos_rect = rt.presented("player").unwrap().0;
-        assert!((macos_rect[3] - 56.0).abs() < 0.5);
-        assert!(((macos_rect[1] + macos_rect[3]) - (2800.0 - crate::ui::INSET)).abs() < 0.5);
+        assert!((macos_rect[3] - super::super::player::PILL_BAR_H).abs() < 0.5);
+        assert!(((macos_rect[1] + macos_rect[3]) - (2800.0 - crate::ui::BAR_BOTTOM)).abs() < 0.5);
 
         rt.click("playbar-style-Floating");
         rt.frame(0.3);

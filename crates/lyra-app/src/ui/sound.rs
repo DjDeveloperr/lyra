@@ -7,7 +7,7 @@ use lyra_core::{
     AudioOutputDevice, EQ_BAND_LABELS, EqualizerPreset, MAX_CROSSFADE_SECS, MIN_CROSSFADE_SECS,
     OutputKind, QualityPref, StreamQuality, TransitionMode,
 };
-use rune::{Align, Color, Cursor, Drag, El, Phase, ScrollSpec, Side, Tx, col, el, row};
+use rune::{Align, Color, Drag, El, Phase, ScrollSpec, Side, Tx, col, el, row};
 
 use crate::app::{Load, Lyra};
 use crate::icons;
@@ -367,28 +367,19 @@ pub fn quality_popover(s: &Lyra, t: Theme) -> El {
         .child(el().w_full().px(6.0).py(2.0).child(specs))
         .child(kit::padded_divider(8.0, 4.0, t.sep_subtle, t))
         .child(
-            row()
-                .key("quality-open-settings")
-                .w_full()
-                .h(32.0)
-                .px(10.0)
-                .gap(10.0)
-                .center_y()
-                .radius(7.0)
-                .role("menuitem")
-                .label("Audio Quality Settings")
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .hover(t.glass.hover)
-                .press(t.press)
-                .on_press(|s: &mut Lyra| s.open_audio_quality_settings())
-                .child(
-                    el().size(20.0, 16.0)
-                        .center()
-                        .child(ic(&icons::SETTINGS, 14.0, t.text2)),
-                )
-                .child(kit::label("Audio Quality…", theme::BODY, t.text).grow(1.0))
-                .child(kit::label(pref_val, theme::SMALL, t.text3)),
+            cupertino_kit::overlays::menu_row(
+                "quality-open-settings",
+                Some(&icons::SETTINGS),
+                "Audio Quality…",
+                Some(kit::label(pref_val, theme::SMALL, t.text3)),
+                false,
+                t.kit,
+            )
+            .gap(10.0)
+            .radius(7.0)
+            .label("Audio Quality Settings")
+            .hover(t.glass.hover)
+            .on_press(|s: &mut Lyra| s.open_audio_quality_settings()),
         );
 
     let (anchor, side, align, gap) = if s.fullscreen {

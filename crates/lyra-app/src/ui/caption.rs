@@ -226,10 +226,18 @@ pub fn follow_scroll(s: &Lyra) -> impl Fn(rune::ScrollPos) + 'static {
 fn button(s: &Lyra, b: CaptionButton, maximized: bool, t: Theme) -> El {
     let hovered = s.caption_hover == Some(b);
     // An inactive window's symbols dim, as Breeze's do.
-    let fg = if s.window_focused { t.text } else { t.text3 };
+    let fg = if s.main_window.focused {
+        t.text
+    } else {
+        t.text3
+    };
     let (fill, pressed) = match b {
         CaptionButton::Close => (
-            Color::srgba(if s.window_focused { RED_LIGHT } else { RED }),
+            Color::srgba(if s.main_window.focused {
+                RED_LIGHT
+            } else {
+                RED
+            }),
             Color::srgba(RED_DARK),
         ),
         _ => (fg, t.bg.mix(fg, 0.3)),

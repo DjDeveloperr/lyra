@@ -1683,7 +1683,7 @@ pub(crate) fn song_row(
 ) -> El {
     let playable = tr.playable();
     let current = playable && s.now.as_ref().is_some_and(|n| n.id == tr.id);
-    let playing = current && s.is_playing();
+    let playing = current && t.animate;
     let is_album_row = !with_thumb && in_playlist.is_none();
     let is_popular = is_album_row && s.is_popular_track(tr);
     let is_unplayed = playable && !current && s.play_stats.is_unplayed(tr);

@@ -162,7 +162,7 @@ fn notice(s: &Lyra, mix: &Mix, font: TextStyle, color: Color) -> El {
     let (in_start, in_end) = line(fade, 2.0 * fade);
     let (out_start, out_end) = line(1.0 - fade, 1.0 - 2.0 * fade);
     let label = mix.fade(
-        mixing(font, color, mix.playing() && !s.reduce_motion),
+        mixing(font, color, mix.playing() && s.animate_in(s.main_window)),
         out_start,
         out_end,
         s.clock,
@@ -177,7 +177,8 @@ fn mixing(font: TextStyle, color: Color, moving: bool) -> El {
     if !moving {
         return kit::label(TEXT, font, color);
     }
-    let pass = |from: f32| LoopSpec::slide(LIGHT_SECS, [from, 0.0], [-from, 0.0]);
+    let pass =
+        |from: f32| LoopSpec::slide(LIGHT_SECS, [from, 0.0], [-from, 0.0]).fps(kit::AMBIENT_FPS);
     // The light's shape travels while the bright letters inside it stay put.
     let light = pin_fill(el())
         .mask_linear(FRAC_PI_2, LIGHT)

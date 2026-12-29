@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use lyra_core::{
-    PlayerState, Track,
+    Track,
     downloads::{Collection, Kind},
 };
 use rune::{Color, El, col, el, row, text};
@@ -302,7 +302,7 @@ fn downloaded_track_row(
     on_play: impl Fn(&mut Lyra) + 'static,
 ) -> El {
     let current = s.now.as_ref().is_some_and(|n| n.id == tr.id);
-    let playing = current && s.status.state == PlayerState::Playing;
+    let playing = current && t.animate;
     let status = s.track_offline_status(tr);
     let badge_text = match status {
         TrackOfflineStatus::Ready => status.badge_label().to_owned(),

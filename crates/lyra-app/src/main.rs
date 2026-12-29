@@ -49,6 +49,7 @@ mod update;
 
 use std::time::Duration;
 
+use cupertino_kit::power::CupertinoAppExt;
 use rune::{App, AppSpec, Titlebar, Tx, WindowPlacement};
 
 use app::Lyra;
@@ -67,11 +68,18 @@ fn main() {
     let extra = rune::extra_args();
     let mock =
         extra.iter().any(|a| a == "--mock") || (headless && !extra.iter().any(|a| a == "--real"));
-    let saved = if headless {
+    let mut saved = if headless {
         app::Saved::default()
     } else {
         app::load_saved()
     };
+    let open_account = extra
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--sign-in" | "--open-account"));
+    if open_account {
+        saved.page = app::Page::Settings;
+        saved.miniplayer = false;
+    }
     let launch_mini = !headless && saved.miniplayer;
     let initial_size = if launch_mini {
         match saved.miniplayer_style {
@@ -127,14 +135,25 @@ fn main() {
         custom_theme::initial_color_scheme(&saved)
     };
     let mut app = App::new(spec)
+        .cupertino_media_low_power()
         .transparent(true)
         .on_key_capture(keys::on_key_capture)
         .titlebar(titlebar)
         .color_scheme(initial_scheme)
         .on_placement(on_placement)
         .on_focus(on_focus)
+        .on_visibility(on_visibility)
+        .on_rest(|s, _| {
+            s.trim_art();
+            false
+        })
         // Covers handle.quit(), tx.quit() and the last window closing before _exit.
-        .on_quit(|s, _| s.close_history())
+        .on_quit(|s, _| {
+            if let Some(glass) = &s.glass {
+                glass.clear();
+            }
+            s.close_history();
+        })
         .menu_item(
             rune::MenuItem::new("New Playlist…", new_playlist_action)
                 .menu("File")
@@ -180,6 +199,20 @@ fn main() {
                 let offline = saved.offline_mode;
                 let mut s = Lyra::new(Backend::for_launch(mock, offline), saved);
                 s.sync = false;
+                s.enable_ecosystem_status();
+                if open_account {
+                    // Settings shows setup progress inside the account card.
+                    s.settings.setup_dismissed = true;
+                    if !s.be.mock
+                        && let Ok(email) = std::env::var("APPLE_ACCOUNT_EMAIL")
+                    {
+                        s.settings.apple_id = rune::TextEdit::new(email.trim());
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                {
+                    s.glass = Some(cupertino_kit::LibGlassBridge::open(1));
+                }
                 s.handle = Some(handle.clone());
                 s.start_mpris(handle.clone());
                 s.start_tray(handle);
@@ -231,7 +264,19 @@ fn poll(s: &mut Lyra, t: f64, tx: &mut Tx) -> bool {
 }
 
 fn on_focus(s: &mut Lyra, focused: bool, _tx: &mut Tx) {
-    s.window_focused = focused;
+    s.main_window.focused = focused;
+}
+
+fn on_visibility(s: &mut Lyra, visible: bool, _tx: &mut Tx) {
+    s.main_window.visible = visible;
+    if visible {
+        s.lyric_scroll_pending = true;
+    } else {
+        if let Some(glass) = &s.glass {
+            glass.clear();
+        }
+        s.trim_art();
+    }
 }
 
 fn on_placement(s: &mut Lyra, p: WindowPlacement, tx: &mut Tx) -> bool {

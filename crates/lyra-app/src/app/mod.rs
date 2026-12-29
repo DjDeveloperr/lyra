@@ -1,6 +1,7 @@
 //! Lyra's state and everything that changes it. Views (in `ui/`) only read it.
 
-use std::cell::RefCell;
+use cupertino_kit::power::{MotionPolicy, WindowActivity};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
@@ -32,6 +33,7 @@ mod catalog;
 mod desktop;
 pub mod downloads;
 mod duplicates;
+mod ecosystem;
 mod lyrics;
 mod playback;
 mod playlist_edit;
@@ -228,9 +230,29 @@ impl PageLrus {
 pub const LYRICS_OVERLAY_KEY: &str = "lyrics-overlay";
 pub const LYRICS_OVERLAY_TITLE: &str = "Lyra Lyrics";
 
+/// Focus can change while a window is occluded. Keep the two signals independent.
+#[derive(Clone, Copy)]
+pub struct WindowState {
+    pub focused: bool,
+    pub visible: bool,
+}
+
+impl WindowState {
+    pub fn activity(self) -> WindowActivity {
+        if !self.visible {
+            WindowActivity::Hidden
+        } else if self.focused {
+            WindowActivity::Focused
+        } else {
+            WindowActivity::Unfocused
+        }
+    }
+}
+
 /// State for the floating transparent lyrics overlay secondary window.
 #[derive(Clone)]
 pub struct LyricsOverlayState {
+    pub window: WindowState,
     pub open: bool,
     pub backdrop: bool,
     pub click_through: bool,
@@ -245,6 +267,10 @@ pub struct LyricsOverlayState {
 impl Default for LyricsOverlayState {
     fn default() -> Self {
         Self {
+            window: WindowState {
+                focused: false,
+                visible: true,
+            },
             open: false,
             backdrop: false,
             click_through: false,
@@ -490,7 +516,7 @@ pub struct Lyra {
     /// line has no word timing or no lyrics are on screen (so the view isn't rebuilt for it).
     pub lyric_fill_ms: Option<f64>,
     /// Set when the active line moved and the scroller has not caught up yet.
-    lyric_scroll_pending: bool,
+    pub(crate) lyric_scroll_pending: bool,
     lyric_glide: Option<lyrics::Glide>,
     /// True after a tick that saw a hand-scroll hold, so the next quiet tick follows again.
     lyric_was_held: bool,
@@ -573,7 +599,9 @@ pub struct Lyra {
     /// Native window handle for runtime window-level changes (always-on-top).
     pub window_handle: Option<WindowHandle>,
     /// Whether Lyra's window currently has focus (suppresses track-change notifications).
-    pub window_focused: bool,
+    pub main_window: WindowState,
+    pub system_reduced_motion: Cell<bool>,
+    pub glass: Option<cupertino_kit::LibGlassBridge>,
     /// Compact MiniPlayer state (square artwork or strip, always-on-top, drawer).
     pub mini: MiniState,
     /// Desktop track-change notifications toggle (off by default).
@@ -613,6 +641,27 @@ pub struct Lyra {
 }
 
 impl Lyra {
+    pub fn motion_reduced(&self) -> bool {
+        self.reduce_motion || self.system_reduced_motion.get()
+    }
+
+    pub fn animate_in(&self, window: WindowState) -> bool {
+        self.is_playing()
+            && MotionPolicy::new(window.activity(), self.motion_reduced()).allows_ambient_loop()
+    }
+
+    pub fn trim_art(&mut self) {
+        let next = self.queue.upcoming_refs(24);
+        let keep = self
+            .now
+            .iter()
+            .chain(next)
+            .filter_map(|tr| tr.artwork.as_ref())
+            .map(|a| a.url_template.as_str())
+            .collect();
+        self.art.trim(self.main_window.visible, &keep);
+    }
+
     pub fn new(be: Backend, saved: Saved) -> Self {
         // Catalog retries sleep. This constructor runs on the UI thread.
         #[cfg(feature = "real")]
@@ -906,7 +955,12 @@ impl Lyra {
             saved,
             prefs_save_at: None,
             window_handle: None,
-            window_focused: true,
+            main_window: WindowState {
+                focused: true,
+                visible: true,
+            },
+            system_reduced_motion: Cell::default(),
+            glass: None,
             notifier: Notifier::default(),
             last_notified_track: None,
             last_window_title: "Lyra".into(),

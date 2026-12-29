@@ -1130,12 +1130,14 @@ impl Lyra {
             }
             self.progress.tick(t);
             self.tick_session(t, tx);
-            if !self.lyrics_on_screen() {
-                // Hidden line changes need no view commits. Recompute from the
-                // current playhead when the lyrics panel opens again.
-                self.lyric_line = None;
-                self.lyric_glide = None;
-                self.lyric_fill_ms = None;
+            if !self.main_lyrics_visible() {
+                // Only the visible window owns visual deadlines. Leave the
+                // shared lyric state intact when the overlay is following.
+                if !self.overlay_lyrics_visible() {
+                    self.lyric_line = None;
+                    self.lyric_glide = None;
+                    self.lyric_fill_ms = None;
+                }
                 if let Some(delay) = self.playing_wake(t, interval) {
                     tx.wake_after(delay);
                 }
@@ -1182,7 +1184,7 @@ impl Lyra {
     /// clock, status polling, word sweeps, and the overlay's own scroller alive even when
     /// the main Lyra window is hidden on another workspace.
     pub fn tick_lyrics_overlay(&mut self, t: f64, tx: &mut Tx) -> bool {
-        if !self.lyrics_overlay.open {
+        if !self.overlay_lyrics_visible() {
             return false;
         }
         self.clock = t;

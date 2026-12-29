@@ -3,6 +3,7 @@
 //! LRU with each image's dominant colours. Mock mode has no remote images; views draw a gradient
 //! placeholder from `Artwork::bg_color` (see `ui::art`).
 
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -11,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
+use cupertino_kit::media::ThumbnailCache;
 use lyra_core::Artwork;
 use rune::Pixels;
 use sha2::{Digest, Sha256};
@@ -27,8 +29,10 @@ pub const LARGE: u32 = 600;
 const CAP: usize = 512;
 /// A cover that failed to load is asked for again after this long. The network may be back.
 const MISSING_RETRY: Duration = Duration::from_secs(30);
-/// Upper bound on decoded RGBA pixel footprint tracked in RAM (~160 MiB).
-const MAX_BYTES: usize = 160 * 1024 * 1024;
+/// Upper bound on decoded RGBA pixel footprint tracked in RAM (96 MiB).
+const MAX_BYTES: usize = 96 * 1024 * 1024;
+const WASH_SIDE: u32 = 160;
+const WASH_BUDGET: usize = 8 * WASH_SIDE as usize * WASH_SIDE as usize * 4;
 /// Upper bound on persistent on-disk encoded artwork cache (~256 MiB).
 const DISK_CACHE_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// Maximum pending background disk-cache writes buffered before dropping new writes cleanly.
@@ -137,6 +141,7 @@ enum Slot {
 
 #[derive(Default)]
 struct Entry {
+    last_view: Cell<u64>,
     thumb: Slot,
     small: Slot,
     large: Slot,
@@ -213,6 +218,8 @@ impl Entry {
 
 #[derive(Default)]
 pub struct ArtCache {
+    view: Cell<u64>,
+    washes: OnceCell<RefCell<ThumbnailCache<(u64, u64)>>>,
     /// Keyed by `Artwork::url_template` so lookups need zero string formatting or allocation.
     map: HashMap<String, Entry>,
     /// Lazy generation-stamped LRU queue: `(template, stamp)`. Stale stamps are skipped in O(1).
@@ -345,10 +352,39 @@ impl ArtCache {
         true
     }
 
+    pub fn begin_view(&self) {
+        self.view.set(self.view.get().wrapping_add(1));
+    }
+
+    /// Generate only for covers used in fullscreen, including both sides of a
+    /// crossfade. Rune's pixel signature changes on re-decode or a tier upgrade.
+    pub fn backdrop(&self, cover: &Pixels) -> Option<Pixels> {
+        let mut cache = self
+            .washes
+            .get_or_init(|| RefCell::new(ThumbnailCache::new(WASH_BUDGET)))
+            .borrow_mut();
+        let key = cover.signature();
+        if let Some(hit) = cache.get(key, WASH_SIDE) {
+            return Some(hit.clone());
+        }
+        let small = cover.with_rgba(|w, h, rgba| {
+            let image = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, rgba)?;
+            Some(image::imageops::thumbnail(&image, WASH_SIDE, WASH_SIDE))
+        })??;
+        // Match the original 72-point sigma on a 1.36x 1440pt artwork layer.
+        let sigma = 72.0 * WASH_SIDE as f32 / (1.36 * 1440.0);
+        let rgba = image::imageops::blur(&small, sigma).into_raw();
+        let pixels = Pixels::from_rgba(WASH_SIDE, WASH_SIDE, rgba);
+        cache.insert(key, WASH_SIDE, pixels.clone());
+        Some(pixels)
+    }
+
     /// The best decoded image for `art`, largest tier first. Zero allocations.
     pub fn get(&self, art: Option<&Artwork>) -> Option<&Art> {
         let art = art.filter(|a| !a.url_template.is_empty())?;
-        self.map.get(&art.url_template)?.best()
+        let entry = self.map.get(&art.url_template)?;
+        entry.last_view.set(self.view.get());
+        entry.best()
     }
 
     /// The palette to tint with: the image's own extracted colours once `LARGE` decoded,
@@ -407,15 +443,40 @@ impl ArtCache {
     }
 
     fn evict_if_needed(&mut self) {
-        while self.lru_entries > CAP || (self.lru_entries > 1 && self.bytes > MAX_BYTES) {
+        self.evict_to(MAX_BYTES, None);
+    }
+
+    /// Prefer cold covers on rest. The last view and the current/next tracks
+    /// may exceed the idle target, but still share the normal hard cap.
+    pub fn trim(&mut self, visible: bool, keep: &HashSet<&str>) {
+        if let Some(washes) = self.washes.get_mut() {
+            washes.get_mut().trim_for_rest();
+        }
+        let target = if visible { 64 } else { 32 };
+        self.evict_to(target * 1024 * 1024, Some(keep));
+    }
+
+    fn evict_to(&mut self, limit: usize, keep: Option<&HashSet<&str>>) {
+        let mut remaining = self.lru.len();
+        while remaining > 0
+            && (self.lru_entries > CAP || (self.lru_entries > 1 && self.bytes > limit))
+        {
+            remaining -= 1;
             let Some((old_key, old_stamp)) = self.lru.pop_front() else {
                 break;
             };
-            let is_current = self
+            let Some(entry) = self
                 .map
                 .get(&old_key)
-                .is_some_and(|e| e.in_lru && e.stamp == old_stamp);
-            if !is_current {
+                .filter(|e| e.in_lru && e.stamp == old_stamp)
+            else {
+                continue;
+            };
+            if let Some(keep) = keep
+                && (keep.contains(old_key.as_str())
+                    || (self.view.get() != 0 && entry.last_view.get() == self.view.get()))
+            {
+                self.lru.push_back((old_key, old_stamp));
                 continue;
             }
             if let Some(removed) = self.map.remove(&old_key) {
@@ -1552,6 +1613,49 @@ mod tests {
             palette: large.then(Palette::default),
             bytes,
         })
+    }
+
+    #[test]
+    fn backdrop_is_blurred_once_per_cover() {
+        let cache = ArtCache::default();
+        let side = SMALL as usize;
+        let mut rgba = vec![255; side * side * 4];
+        for row in rgba.chunks_exact_mut(side * 4) {
+            for pixel in row[..side * 2].chunks_exact_mut(4) {
+                pixel[..3].fill(0);
+            }
+        }
+        let src = Pixels::from_rgba(SMALL, SMALL, rgba);
+        let wash = cache.backdrop(&src).unwrap();
+        assert_eq!(wash.size(), (super::WASH_SIDE, super::WASH_SIDE));
+        let center = wash.rgba()[super::WASH_SIDE as usize * 2];
+        assert!((50..200).contains(&center));
+        assert_eq!(cache.backdrop(&src).unwrap().signature(), wash.signature());
+        let replacement = dummy(SMALL).unwrap();
+        assert_ne!(
+            cache.backdrop(&replacement.px).unwrap().signature(),
+            wash.signature()
+        );
+    }
+
+    #[test]
+    fn idle_trim_protects_visible_and_queued_covers() {
+        let mut cache = ArtCache::default();
+        for i in 0..30 {
+            cache.finish(i.to_string(), LARGE, dummy(LARGE));
+        }
+        cache.begin_view();
+        let visible = Artwork {
+            url_template: "0".into(),
+            ..Default::default()
+        };
+        assert!(cache.get(Some(&visible)).is_some());
+        cache.trim(false, &["1"].into_iter().collect());
+        assert!(cache.bytes <= 32 * 1024 * 1024);
+        assert!(cache.get(Some(&visible)).is_some());
+        assert!(cache.map.contains_key("1"));
+        assert!(!cache.map.contains_key("2"));
+        assert_eq!(cache.lru_entries, cache.map.len());
     }
 
     /// Rune drops covers from the graphics card when the window goes still, some of them on

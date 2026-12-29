@@ -21,6 +21,8 @@ default = ["real"]
 real = ["dep:lyra-apple", "dep:lyra-player"]
 
 [dependencies]
+cupertino-kit = { git = "https://github.com/DjDeveloperr/cupertino-kit", rev = "4546d7de15b2e02023fb5877b9122911862f7e14" }
+image = { version = "0.25", default-features = false }
 lyra-core = { workspace = true }
 lyra-apple = { workspace = true, optional = true }
 lyra-player = { workspace = true, optional = true }

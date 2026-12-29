@@ -88,6 +88,8 @@ fn shell_layout(width: f32, open: bool, overlay_open: bool) -> ShellLayout {
 }
 
 pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
+    s.art.begin_view();
+    s.system_reduced_motion.set(cx.system_reduced_motion());
     if s.reduce_motion {
         cx.reduced_motion(true);
     }
@@ -97,11 +99,33 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         t = t.solid_chrome();
     }
     t.reduced_motion = cx.is_reduced_motion();
+    t.animate = s.animate_in(s.main_window) && !t.reduced_motion;
     cx.focus_ring(2.0, 2.0, t.accent.alpha(0.60));
     if s.focus_preview {
         cx.force_focus_rings();
     }
     let (w, h) = cx.window_size();
+    let sh = shell_layout(w, s.sidebar_open, s.sidebar_overlay);
+    let show_inspector = s.panel != Panel::None && !(sh.overlay_mode && sh.sidebar_visible);
+    let panel_w = if show_inspector {
+        inspector_width(w, sh.sidebar_docked)
+    } else {
+        0.0
+    };
+    // Publish exactly the space reserved beside the opaque content. A narrow
+    // sidebar slides over that content and keeps its local frost instead.
+    if let Some(glass) = &s.glass {
+        let shell = s.main_window.visible
+            && !s.fullscreen
+            && !cx.is_full_screen()
+            && !s.mini.active
+            && !first_run::shows(s);
+        if shell && !t.glass.solid && glass.plugin_alive() {
+            glass.sync_panes(w, h, sh.lead, panel_w, !t.dark);
+        } else {
+            glass.clear();
+        }
+    }
     let insets = frame_insets(s, cx);
     let chrome_lead = leading_inset(insets.leading, cx.titlebar_inset());
     // Rune drew its own frame for this window (`Titlebar::own_frame`, or a compositor that draws
@@ -182,13 +206,6 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         );
     }
 
-    let sh = shell_layout(w, s.sidebar_open, s.sidebar_overlay);
-    let show_inspector = s.panel != Panel::None && !(sh.overlay_mode && sh.sidebar_visible);
-    let panel_w = if show_inspector {
-        inspector_width(w, sh.sidebar_docked)
-    } else {
-        0.0
-    };
     let content_w = (w - sh.lead - panel_w).max(200.0);
     let mut root = root
         .child(

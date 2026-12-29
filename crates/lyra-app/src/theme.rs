@@ -302,10 +302,7 @@ fn memoized<K: PartialEq, V: Copy>(
     })
 }
 
-/// `c`'s exact value, for cache and memo keys.
-pub fn color_bits(c: Color) -> [u32; 4] {
-    [c.r, c.g, c.b, c.a].map(f32::to_bits)
-}
+pub use cupertino_kit::theme::color_bits;
 
 fn custom_accent_colors(rgb: u32, dark: bool, bg: Color, surface: Color) -> (Color, Color) {
     thread_local! {
@@ -429,94 +426,40 @@ fn search_readable_text(
     text.alpha(hi)
 }
 
-/// All surface, border, text and accent tokens for the current appearance (dark or light).
+use cupertino_kit::theme::{Glass, Theme as CupertinoTheme};
+
+/// Lyra keeps its music-specific borders and resolves the kit's tokens against
+/// the selected custom palette before any shared controls are built.
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {
-    pub dark: bool,
-    pub hair: f32,
-    /// Solid content background (`#1E1E1E` dark / `#FFFFFF` light).
-    pub bg: Color,
-    /// Grouped cards, popovers, search box.
-    pub surface: Color,
-    /// Recessed input / segmented track surface.
-    pub surface_alt: Color,
-    /// Neutral rounded-rect selection fill in the sidebar.
-    pub sidebar_sel: Color,
-    /// Subtle alternating row fill in track lists.
-    pub row_alt: Color,
-    pub hover: Color,
-    pub press: Color,
-    /// Primary hairline divider (toolbar bottom, sidebar right, page header).
-    pub sep: Color,
-    /// Lighter hairline divider between track rows.
-    pub sep_subtle: Color,
-    /// Subtle 1 px border around album artwork.
+    pub kit: CupertinoTheme,
     pub art_border: Color,
-    /// Monochrome outlined badge border (Lossless / Hi-Res / Atmos).
     pub badge_border: Color,
-    pub text: Color,
-    pub text2: Color,
-    pub text3: Color,
-    /// Neutral control background (switches off, secondary buttons).
-    pub control: Color,
-    /// Active segmented control indicator fill over `surface_alt`.
-    pub seg_active: Color,
-    /// Slider / scrubber unfilled track.
-    pub track: Color,
-    /// Accent fill for Play / Shuffle buttons, progress fill, active switches.
-    pub accent: Color,
-    /// Accent tuned for text, artist links, sidebar icons and active lyric highlights.
-    pub accent_text: Color,
-    pub shadow: Color,
-    pub shadow_soft: Color,
-    pub green: Color,
-    pub amber: Color,
-    pub red: Color,
-    /// Liquid Glass chrome (sidebar, player capsule, floating buttons, inspector).
-    pub glass: Glass,
-    /// The app or the system asks for less motion.
-    pub reduced_motion: bool,
+    pub animate: bool,
 }
 
-/// Tokens for the Liquid Glass chrome. `solid` is set under Reduce Transparency: panels then
-/// draw an opaque fill with the same rim and shadow, and no backdrop blur.
-#[derive(Clone, Copy, Debug)]
-pub struct Glass {
-    pub solid: bool,
-    /// Tint over the blurred backdrop for large panels (sidebar, inspector).
-    pub panel: Color,
-    /// Heavier tint for the player capsule, so its text stays legible over busy artwork.
-    pub bar: Color,
-    /// Small floating capsule buttons.
-    pub button: Color,
-    /// Opaque fallback under Reduce Transparency.
-    pub opaque: Color,
-    /// Specular rim: lit top edge fading to a faint bottom edge.
-    pub rim_top: Color,
-    pub rim_bottom: Color,
-    /// Inner top highlight (inset shadow) that reads as the glass's thickness.
-    pub sheen: Color,
-    /// Contact and ambient drop shadows.
-    pub contact: Color,
-    pub ambient: Color,
-    /// Backdrop filter: saturation and brightness lift of what is seen through the glass.
-    pub saturate: f32,
-    pub brighten: f32,
-    /// Selection fill inside glass (sidebar rows, toggled buttons).
-    pub sel: Color,
-    pub hover: Color,
+impl std::ops::Deref for Theme {
+    type Target = CupertinoTheme;
+    fn deref(&self) -> &Self::Target {
+        &self.kit
+    }
+}
+
+impl std::ops::DerefMut for Theme {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.kit
+    }
 }
 
 impl Theme {
     /// Opaque chrome for Reduce Transparency.
     pub fn solid_chrome(mut self) -> Self {
-        self.glass.solid = true;
+        self.kit = self.kit.solid_chrome();
         self
     }
 
     pub fn resolve(dark: bool, scale: f32, color: Accent) -> Self {
         let (accent, accent_text) = color.colors(dark);
-        let hair = (1.0 / scale.max(1.0)).min(1.0);
         let ink = if dark { Color::WHITE } else { Color::BLACK };
         macro_rules! pick {
             ($d:expr, $l:expr) => {
@@ -524,55 +467,43 @@ impl Theme {
             };
         }
         Self {
-            dark,
-            hair,
-            bg: Color::srgb(pick!(0x000000, 0xFFFFFF)),
-            surface: Color::srgb(pick!(0x141416, 0xF5F5F7)),
-            surface_alt: Color::srgb(pick!(0x0C0C0E, 0xEBEBF0)),
-            sidebar_sel: ink.alpha(pick!(0.11, 0.085)),
-            row_alt: ink.alpha(pick!(0.028, 0.024)),
-            hover: ink.alpha(pick!(0.06, 0.045)),
-            press: ink.alpha(pick!(0.10, 0.08)),
-            sep: ink.alpha(0.095),
-            sep_subtle: ink.alpha(0.065),
             art_border: ink.alpha(pick!(0.10, 0.09)),
             badge_border: ink.alpha(0.24),
-            text: Color::srgb(pick!(0xF5F5F7, 0x1D1D1F)),
-            // Secondary stays a step above tertiary. Tertiary is the quietest
-            // label that still clears 4.5:1 on the lightest dark surface.
-            text2: ink.alpha(pick!(0.64, 0.68)),
-            text3: ink.alpha(pick!(0.52, 0.55)),
-            control: ink.alpha(pick!(0.11, 0.075)),
-            seg_active: if dark {
-                Color::srgb(0x262629)
-            } else {
-                Color::WHITE
+            animate: false,
+            kit: CupertinoTheme {
+                sidebar_sel: ink.alpha(pick!(0.11, 0.085)),
+                row_alt: ink.alpha(pick!(0.028, 0.024)),
+                hover: ink.alpha(pick!(0.06, 0.045)),
+                press: ink.alpha(pick!(0.10, 0.08)),
+                sep: ink.alpha(0.095),
+                sep_subtle: ink.alpha(0.065),
+                // Secondary stays a step above tertiary. Tertiary is the quietest
+                // label that still clears 4.5:1 on the lightest dark surface.
+                text2: ink.alpha(pick!(0.64, 0.68)),
+                text3: ink.alpha(pick!(0.52, 0.55)),
+                track: ink.alpha(pick!(0.18, 0.16)),
+                accent,
+                accent_text,
+                shadow: Color::BLACK.alpha(pick!(0.42, 0.16)),
+                glass: Glass {
+                    solid: false,
+                    panel: Color::srgba(pick!(0x0C0C_0E36, 0xF7F7_F972)),
+                    bar: Color::srgba(pick!(0x1414_16D8, 0xF9F9_FBE0)),
+                    button: Color::srgba(pick!(0x1C1C_1E78, 0xFFFF_FF98)),
+                    opaque: Color::srgb(pick!(0x29292B, 0xF4F4F6)),
+                    rim_top: Color::WHITE.alpha(pick!(0.20, 0.96)),
+                    rim_bottom: ink.alpha(pick!(0.04, 0.10)),
+                    sheen: Color::WHITE.alpha(pick!(0.09, 0.74)),
+                    contact: Color::BLACK.alpha(pick!(0.32, 0.12)),
+                    ambient: Color::BLACK.alpha(pick!(0.34, 0.15)),
+                    saturate: pick!(1.7, 1.8),
+                    brighten: pick!(1.06, 1.04),
+                    sel: ink.alpha(pick!(0.12, 0.075)),
+                    hover: ink.alpha(pick!(0.07, 0.045)),
+                },
+
+                ..CupertinoTheme::resolve(dark, scale, Default::default())
             },
-            track: ink.alpha(pick!(0.18, 0.16)),
-            accent,
-            accent_text,
-            shadow: Color::BLACK.alpha(pick!(0.42, 0.16)),
-            shadow_soft: Color::BLACK.alpha(pick!(0.22, 0.08)),
-            green: Color::srgb(pick!(0x30D158, 0x248A3D)),
-            amber: Color::srgb(pick!(0xFFD60A, 0xB25000)),
-            red: Color::srgb(pick!(0xFF453A, 0xD70015)),
-            glass: Glass {
-                solid: false,
-                panel: Color::srgba(pick!(0x0C0C_0E36, 0xF7F7_F972)),
-                bar: Color::srgba(pick!(0x1414_16D8, 0xF9F9_FBE0)),
-                button: Color::srgba(pick!(0x1C1C_1E78, 0xFFFF_FF98)),
-                opaque: Color::srgb(pick!(0x29292B, 0xF4F4F6)),
-                rim_top: Color::WHITE.alpha(pick!(0.20, 0.96)),
-                rim_bottom: ink.alpha(pick!(0.04, 0.10)),
-                sheen: Color::WHITE.alpha(pick!(0.09, 0.74)),
-                contact: Color::BLACK.alpha(pick!(0.32, 0.12)),
-                ambient: Color::BLACK.alpha(pick!(0.34, 0.15)),
-                saturate: pick!(1.7, 1.8),
-                brighten: pick!(1.06, 1.04),
-                sel: ink.alpha(pick!(0.12, 0.075)),
-                hover: ink.alpha(pick!(0.07, 0.045)),
-            },
-            reduced_motion: false,
         }
     }
 
@@ -605,49 +536,53 @@ impl Theme {
         let panel_base = Color::srgb(palette.glass_panel.unwrap_or(palette.surface) & RGB_MASK);
         let bar_base = Color::srgb(palette.glass_bar.unwrap_or(palette.bg) & RGB_MASK);
         Self {
-            dark,
-            hair,
-            bg,
-            surface,
-            surface_alt,
-            sidebar_sel: ink.alpha(pick!(0.12, 0.085)),
-            row_alt: ink.alpha(pick!(0.032, 0.028)),
-            hover: ink.alpha(pick!(0.065, 0.05)),
-            press: ink.alpha(pick!(0.11, 0.085)),
-            sep: ink.alpha(0.11),
-            sep_subtle: ink.alpha(pick!(0.075, 0.07)),
             art_border: ink.alpha(pick!(0.11, 0.10)),
             badge_border: ink.alpha(0.26),
-            text,
-            text2,
-            text3,
-            control: ink.alpha(pick!(0.12, 0.08)),
-            seg_active: if dark { surface.mix(text, 0.10) } else { bg },
-            track: ink.alpha(pick!(0.18, 0.16)),
-            accent,
-            accent_text,
-            shadow: Color::BLACK.alpha(pick!(0.44, 0.16)),
-            shadow_soft: Color::BLACK.alpha(pick!(0.24, 0.08)),
-            green: Color::srgb(palette.green.unwrap_or(pick!(0x30D158, 0x248A3D)) & RGB_MASK),
-            amber: Color::srgb(palette.amber.unwrap_or(pick!(0xFFD60A, 0xB25000)) & RGB_MASK),
-            red: Color::srgb(palette.red.unwrap_or(pick!(0xFF453A, 0xD70015)) & RGB_MASK),
-            glass: Glass {
-                solid: false,
-                panel: panel_base.alpha(pick!(0.68, 0.68)),
-                bar: bar_base.alpha(pick!(0.85, 0.88)),
-                button: panel_base.alpha(pick!(0.74, 0.78)),
-                opaque: panel_base,
-                rim_top: Color::WHITE.alpha(pick!(0.19, 0.92)),
-                rim_bottom: ink.alpha(pick!(0.045, 0.10)),
-                sheen: Color::WHITE.alpha(pick!(0.08, 0.68)),
-                contact: Color::BLACK.alpha(pick!(0.32, 0.12)),
-                ambient: Color::BLACK.alpha(pick!(0.34, 0.15)),
-                saturate: pick!(1.65, 1.75),
-                brighten: pick!(1.05, 1.03),
-                sel: ink.alpha(pick!(0.13, 0.08)),
-                hover: ink.alpha(pick!(0.075, 0.05)),
+            animate: false,
+            kit: CupertinoTheme {
+                dark,
+                hair,
+                bg,
+                surface,
+                surface_alt,
+                sidebar_sel: ink.alpha(pick!(0.12, 0.085)),
+                row_alt: ink.alpha(pick!(0.032, 0.028)),
+                hover: ink.alpha(pick!(0.065, 0.05)),
+                press: ink.alpha(pick!(0.11, 0.085)),
+                sep: ink.alpha(0.11),
+                sep_subtle: ink.alpha(pick!(0.075, 0.07)),
+                text,
+                text2,
+                text3,
+                control: ink.alpha(pick!(0.12, 0.08)),
+                seg_active: if dark { surface.mix(text, 0.10) } else { bg },
+                track: ink.alpha(pick!(0.18, 0.16)),
+                accent,
+                accent_text,
+                shadow: Color::BLACK.alpha(pick!(0.44, 0.16)),
+                shadow_soft: Color::BLACK.alpha(pick!(0.24, 0.08)),
+                green: Color::srgb(palette.green.unwrap_or(pick!(0x30D158, 0x248A3D)) & RGB_MASK),
+                amber: Color::srgb(palette.amber.unwrap_or(pick!(0xFFD60A, 0xB25000)) & RGB_MASK),
+                red: Color::srgb(palette.red.unwrap_or(pick!(0xFF453A, 0xD70015)) & RGB_MASK),
+                glass: Glass {
+                    solid: false,
+                    panel: panel_base.alpha(pick!(0.68, 0.68)),
+                    bar: bar_base.alpha(pick!(0.85, 0.88)),
+                    button: panel_base.alpha(pick!(0.74, 0.78)),
+                    opaque: panel_base,
+                    rim_top: Color::WHITE.alpha(pick!(0.19, 0.92)),
+                    rim_bottom: ink.alpha(pick!(0.045, 0.10)),
+                    sheen: Color::WHITE.alpha(pick!(0.08, 0.68)),
+                    contact: Color::BLACK.alpha(pick!(0.32, 0.12)),
+                    ambient: Color::BLACK.alpha(pick!(0.34, 0.15)),
+                    saturate: pick!(1.65, 1.75),
+                    brighten: pick!(1.05, 1.03),
+                    sel: ink.alpha(pick!(0.13, 0.08)),
+                    hover: ink.alpha(pick!(0.075, 0.05)),
+                },
+                reduced_motion: false,
+                ..CupertinoTheme::resolve(dark, scale, Default::default())
             },
-            reduced_motion: false,
         }
     }
 }

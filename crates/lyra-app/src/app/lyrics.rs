@@ -52,9 +52,9 @@ impl Lyra {
     }
 
     pub(super) fn update_lyric_glide(&mut self, pos: f64, playing: bool, tx: &mut Tx) -> bool {
-        let any_following = !self.lyric_hand.held(self.clock)
-            || (self.lyrics_overlay.open && !self.lyrics_overlay.hand.held(self.clock));
-        let next = if !self.reduce_motion && self.lyrics_on_screen() && any_following {
+        let any_following = (self.main_lyrics_visible() && !self.lyric_hand.held(self.clock))
+            || (self.overlay_lyrics_visible() && !self.lyrics_overlay.hand.held(self.clock));
+        let next = if !self.motion_reduced() && any_following {
             self.lyric_line
                 .and_then(|i| glide_at(self.current_lyrics()?, i, pos))
         } else {
@@ -101,13 +101,23 @@ impl Lyra {
     }
 
     pub(super) fn lyrics_on_screen(&self) -> bool {
-        self.lyrics_overlay.open
-            || if self.mini.active {
+        self.main_lyrics_visible() || self.overlay_lyrics_visible()
+    }
+
+    pub(super) fn overlay_lyrics_visible(&self) -> bool {
+        self.lyrics_overlay.open && self.lyrics_overlay.window.visible
+    }
+
+    pub(super) fn main_lyrics_visible(&self) -> bool {
+        self.main_window.visible
+            && if self.mini.active {
                 self.mini.panel == Panel::Lyrics
             } else if self.fullscreen {
                 self.fs_panel == Panel::Lyrics
             } else {
                 self.panel == Panel::Lyrics
+                    && !self.sidebar_overlay
+                    && !(self.settings.runtime_missing && !self.settings.setup_dismissed)
             }
     }
 
@@ -183,7 +193,7 @@ impl Lyra {
             }
             let next_i = self.lyric_line.map_or(0, |i| i + 1);
             let next_start = ly.lines.get(next_i)?.start_ms as f64;
-            let wake_at = if !self.reduce_motion && next_i > 0 {
+            let wake_at = if !self.motion_reduced() && next_i > 0 {
                 let (start, _) = timing(ly, next_i);
                 if start > pos { start } else { next_start }
             } else {
@@ -200,7 +210,7 @@ impl Lyra {
             return (None, next_line_wake());
         };
         let next = l.words.iter().find(|w| w.start_ms as f64 > pos);
-        if self.reduce_motion {
+        if self.motion_reduced() {
             // Snap to the end of the last word begun, so whole words light at once.
             let fill = l
                 .words
@@ -318,7 +328,7 @@ impl Lyra {
     }
 
     fn scroll_lyrics(&self, tx: &mut Tx, key: &str, y: f32) {
-        if self.reduce_motion || self.lyric_glide.is_some() {
+        if self.motion_reduced() || self.lyric_glide.is_some() {
             tx.scroll_to_instant(key, 0.0, y);
         } else {
             tx.scroll_to_with(key, 0.0, y, rune::Spring::new(0.56, 0.0));
@@ -509,6 +519,60 @@ mod tests {
         assert!(app.tick(4.1, &mut tx));
         assert_eq!(app.lyric_line, Some(1));
         assert!(app.lyric_fill_ms.is_some());
+    }
+
+    #[test]
+    fn hidden_windows_disarm_lyric_timing_but_keep_the_playhead() {
+        let mut app = player();
+        app.play_tracks(vec![song("a", 180_000)], Start::Track(0));
+        app.panel = Panel::Lyrics;
+        app.lyrics_overlay.open = true;
+        let mut tx = Tx::default();
+        crate::on_visibility(&mut app, false, &mut tx);
+        app.lyrics_overlay.window.visible = false;
+        app.tick(4.1, &mut tx);
+        assert_eq!(app.lyric_fill(4100.0, true), (None, None));
+        assert!(!app.tick_lyrics_overlay(4.1, &mut tx));
+        assert!(app.progress.position_ms(4.1) > 4099.0);
+        assert!(app.is_playing());
+
+        app.lyrics_overlay.window.visible = true;
+        assert!(app.tick_lyrics_overlay(4.1, &mut tx));
+        assert_eq!(app.lyric_line, Some(1));
+        app.tick(4.2, &mut tx);
+        assert_eq!(
+            app.lyric_line,
+            Some(1),
+            "hidden main window cleared overlay"
+        );
+        app.lyrics_overlay.window.visible = false;
+        crate::on_visibility(&mut app, true, &mut tx);
+        app.tick(4.3, &mut tx);
+        assert!(app.lyric_fill_ms.is_some());
+    }
+
+    #[test]
+    fn decorations_require_visible_focused_playback_and_motion() {
+        let mut app = player();
+        let mut tx = Tx::default();
+        assert!(!app.animate_in(app.main_window));
+        app.play_tracks(vec![song("a", 180_000)], Start::Track(0));
+        assert!(app.animate_in(app.main_window));
+        crate::on_visibility(&mut app, false, &mut tx);
+        assert!(!app.animate_in(app.main_window));
+        crate::on_focus(&mut app, false, &mut tx);
+        crate::on_visibility(&mut app, true, &mut tx);
+        assert!(!app.animate_in(app.main_window));
+        crate::on_focus(&mut app, true, &mut tx);
+        app.reduce_motion = true;
+        assert!(!app.animate_in(app.main_window));
+        app.reduce_motion = false;
+        app.system_reduced_motion.set(true);
+        assert!(!app.animate_in(app.main_window));
+        app.system_reduced_motion.set(false);
+        assert!(app.animate_in(app.main_window));
+        app.toggle_play();
+        assert!(!app.animate_in(app.main_window));
     }
 
     #[test]

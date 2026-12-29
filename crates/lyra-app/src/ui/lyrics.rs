@@ -636,7 +636,7 @@ impl Ink {
 
     fn render(&self, s: &Lyra, l: &LyricLine, on: bool, timed: bool, has_bg: bool, bg: f32) -> El {
         if on
-            && !s.reduce_motion
+            && !s.motion_reduced()
             && timed
             && let Some(pos) = s.lyric_fill_ms
             && let Some(swept) = self.sweep(l, pos, has_bg)
@@ -699,11 +699,7 @@ pub fn drawer(s: &Lyra, w: f32, t: Theme) -> El {
             t,
         );
     };
-    let (cur, pos, animate) = (
-        s.lyric_line,
-        s.progress.position_ms(s.clock),
-        s.is_playing() && !s.reduce_motion,
-    );
+    let (cur, pos, animate) = (s.lyric_line, s.progress.position_ms(s.clock), t.animate);
     let ty = s.lyrics_type();
     let drawer_style = ty.drawer_style();
     let fp = lyrics_fingerprint(ly);
@@ -866,7 +862,12 @@ fn big_view(s: &Lyra, w: f32, h: f32, reduced: bool, for_overlay: bool) -> El {
     let (cur, pos, animate) = (
         s.lyric_line,
         s.progress.position_ms(s.clock),
-        s.is_playing() && !reduced,
+        !reduced
+            && s.animate_in(if for_overlay {
+                s.lyrics_overlay.window
+            } else {
+                s.main_window
+            }),
     );
     let meta = lyrics_meta(ly, fp);
     let (heights, _) = column_layout(ly, fp, style, w, big_gap, big_blank_h(), true);
@@ -965,7 +966,8 @@ fn big_view(s: &Lyra, w: f32, h: f32, reduced: bool, for_overlay: bool) -> El {
             app.note_overlay_lyric_box(rect[2], rect[3], tx)
         })
     } else {
-        scroller.on_layout_tx(|app: &mut Lyra, rect, tx| app.note_fs_lyric_box(rect[2], rect[3], tx))
+        scroller
+            .on_layout_tx(|app: &mut Lyra, rect, tx| app.note_fs_lyric_box(rect[2], rect[3], tx))
     }
 }
 
@@ -998,7 +1000,8 @@ pub fn on_overlay_key(s: &mut Lyra, e: &rune::KeyEvent, _tx: &mut rune::Tx) -> b
 /// Transparent floating desktop overlay showing Lyra's exact fullscreen synced lyrics view.
 pub fn overlay(s: &Lyra, cx: &mut rune::Cx<Lyra>) -> El {
     let (w, h) = cx.window_size();
-    let reduced = cx.is_reduced_motion() || s.reduce_motion;
+    s.system_reduced_motion.set(cx.system_reduced_motion());
+    let reduced = cx.is_reduced_motion() || s.motion_reduced();
     let accent = Theme::resolve(true, cx.env().scale, s.accent).accent;
     let pad_x = 22.0;
     let pad_top = 14.0;
@@ -1135,8 +1138,14 @@ pub fn overlay(s: &Lyra, cx: &mut rune::Cx<Lyra>) -> El {
             .on_press(|s: &mut Lyra| s.toggle_lyrics_overlay_click_through()),
         )
         .child(
-            pill_btn("overlay-close", &icons::CLOSE, 12.0, false, "Close lyrics overlay")
-                .on_press(|s: &mut Lyra| s.close_lyrics_overlay()),
+            pill_btn(
+                "overlay-close",
+                &icons::CLOSE,
+                12.0,
+                false,
+                "Close lyrics overlay",
+            )
+            .on_press(|s: &mut Lyra| s.close_lyrics_overlay()),
         );
 
     let hover_frame = kit::pin_fill(el().key("overlay-hover-frame"))
@@ -1191,9 +1200,10 @@ fn breath_dots(key: &str, size: f32, lit: bool, animate: bool, color: Color) -> 
             .radius(size / 2.0)
             .fill(color.alpha(if lit { 0.95 } else { 0.35 }));
         r = r.child(if animate {
-            d.looping(LoopSpec::sequence(
-                Sequence::new(&BREATH).repeating().delay(0.28 * i as f64),
-            ))
+            d.looping(
+                LoopSpec::sequence(Sequence::new(&BREATH).repeating().delay(0.28 * i as f64))
+                    .fps(kit::AMBIENT_FPS),
+            )
         } else {
             d
         });

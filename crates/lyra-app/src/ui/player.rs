@@ -35,7 +35,7 @@ const BAR_ART_R: f32 = BAR_R - BAR_ART_INSET;
 /// Square album/song artwork size in the playback bar (`66 - 18 = 48pt`).
 const BAR_ART_SIDE: f32 = BAR_H - 2.0 * BAR_ART_INSET;
 /// Floating Liquid Glass playback capsule dimensions (`60pt` pill).
-const PILL_BAR_H: f32 = 60.0;
+pub(super) const PILL_BAR_H: f32 = 60.0;
 const PILL_BAR_R: f32 = PILL_BAR_H / 2.0;
 const PILL_MAX_W: f32 = 980.0;
 const PILL_ART_SIDE: f32 = 42.0;
@@ -1718,7 +1718,11 @@ pub(super) fn playing_next_list(s: &Lyra, w: f32, t: Theme, on_dark: bool) -> El
         .pt(12.0)
         .pb(20.0)
         .gap(QUEUE_GAP)
-        .child(el().w_full().pb(8.0).child(queue_tab_switcher(s, t, on_dark)));
+        .child(
+            el().w_full()
+                .pb(8.0)
+                .child(queue_tab_switcher(s, t, on_dark)),
+        );
     if s.queue_tab == QueueTab::History {
         return playing_history_rows(s, w, t, on_dark, c);
     }
@@ -2046,7 +2050,7 @@ fn queue_row(
             } else {
                 t.sidebar_sel
             })
-            .child(kit::equalizer("q-eq", s.is_playing(), eq_c))
+            .child(kit::equalizer("q-eq", t.animate, eq_c))
             .role("button")
             .label(tr.title.as_str())
             .focusable(true)
@@ -2139,7 +2143,7 @@ static FS_ART_DRIFT: [Beat; 3] = [
     Beat::new(44.0),
 ];
 
-fn fullscreen_backdrop(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
+fn fullscreen_backdrop(s: &Lyra, w: f32, h: f32, animate: bool) -> El {
     let album = |tr: Option<&Track>| -> String {
         tr.and_then(|t| t.album_id.as_deref())
             .unwrap_or("idle")
@@ -2164,14 +2168,13 @@ fn fullscreen_backdrop(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
             (album(tr), artwork, s.art.get(artwork), base)
         })
     });
-    let playing = s.is_playing();
     let ver = (
         layers.each_ref().map(|layer| {
             layer.as_ref().map(|(key, artwork, art, base)| {
                 (
                     key.clone(),
                     artwork.map(|a| a.url_template.as_str()),
-                    art.map(|a| a.px.size()),
+                    art.map(|a| a.px.signature()),
                     kit::color_bits(*base),
                 )
             })
@@ -2179,8 +2182,7 @@ fn fullscreen_backdrop(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
         mix.map(crate::automix::Mix::rev),
         w.to_bits(),
         h.to_bits(),
-        reduced,
-        playing,
+        animate,
     );
     memo("fs-backdrop", ver, || {
         let mut washes = layers.into_iter().flatten().map(|(key, _, art, base)| {
@@ -2188,17 +2190,17 @@ fn fullscreen_backdrop(s: &Lyra, w: f32, h: f32, reduced: bool) -> El {
                 .fill(base)
                 .transition(Transition::opacity())
                 .transition_motion(theme::WASH, theme::WASH);
-            if let Some(a) = art {
+            if let Some(wash_px) = art.and_then(|a| s.art.backdrop(&a.px)) {
                 let mut art_bg = el()
                     .key("fs-art-blur")
                     .absolute(-w * 0.18, -h * 0.18)
                     .size(w * 1.36, h * 1.36)
-                    .pixels_fit(&a.px, SurfaceFit::Fill)
-                    .blur(72.0)
+                    .pixels_fit(&wash_px, SurfaceFit::Fill)
                     .opacity(0.72);
-                if !reduced && playing {
-                    art_bg = art_bg
-                        .looping(LoopSpec::sequence(Sequence::new(&FS_ART_DRIFT).repeating()));
+                if animate {
+                    art_bg = art_bg.looping(
+                        LoopSpec::sequence(Sequence::new(&FS_ART_DRIFT).repeating()).fps(15.0),
+                    );
                 }
                 wash = wash.child(art_bg);
             }
@@ -2430,7 +2432,7 @@ pub fn fullscreen(
     let root = pin_fill(el().key("fullscreen"))
         .transition(Transition::opacity())
         .transition_motion(theme::GLIDE, rune::Spring::new(0.24, 0.0))
-        .child(fullscreen_backdrop(s, w, h, reduced));
+        .child(fullscreen_backdrop(s, w, h, t.animate));
 
     let top = fs_top_bar(s, chrome_lead, chrome_trail, t);
     let Some(tr) = s.now.as_ref() else {

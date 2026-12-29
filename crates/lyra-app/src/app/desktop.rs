@@ -335,6 +335,10 @@ impl Lyra {
             self.load_lyrics(&track.id);
         }
         self.lyrics_overlay.open = true;
+        self.lyrics_overlay.window = super::WindowState {
+            focused: false,
+            visible: true,
+        };
         self.lyrics_overlay.click_through = false;
         self.lyrics_overlay.hand.clear();
         self.lyrics_overlay.was_held = false;
@@ -357,6 +361,11 @@ impl Lyra {
         .options(options)
         .color_scheme(rune::ColorScheme::Dark)
         .open_inactive()
+        .on_focus(|s: &mut Lyra, focused, _| s.lyrics_overlay.window.focused = focused)
+        .on_visibility(|s: &mut Lyra, visible, _| {
+            s.lyrics_overlay.window.visible = visible;
+            s.lyrics_overlay.scroll_pending = true;
+        })
         .poll(crate::ui::lyrics::poll_overlay)
         .on_key(crate::ui::lyrics::on_overlay_key)
         .on_close(|s: &mut Lyra, _| {
@@ -474,7 +483,7 @@ impl Lyra {
     pub(super) fn maybe_notify_track(&mut self, track: &Track) {
         if !should_notify(
             self.notifications,
-            self.window_focused,
+            self.main_window.focused,
             self.sync,
             self.last_notified_track.as_deref(),
             track,

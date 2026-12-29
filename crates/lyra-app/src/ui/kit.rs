@@ -10,9 +10,8 @@ use lyra_core::{
 };
 use rune::tok::TextStyle;
 use rune::{
-    Align, BackdropBlur, Beat, Color, Cursor, Curve, Easing, El, Icon, IntoTextStr, LoopSpec,
-    ScrollSpec, Sequence, Shadow, Side, SurfaceFit, TextEdit, Transition, Tx, Vec2, col, el, icon,
-    row, text, text_input,
+    Align, BackdropBlur, Beat, Color, Cursor, Curve, Easing, El, Icon, LoopSpec, ScrollSpec,
+    Sequence, Side, SurfaceFit, TextEdit, Transition, Tx, Vec2, col, el, row, text, text_input,
 };
 
 use crate::app::{Lyra, Page};
@@ -21,27 +20,14 @@ use crate::queue::Start;
 pub use crate::theme::color_bits;
 use crate::theme::{self, Theme};
 
-pub trait ChildOpt {
-    fn child_opt(self, c: Option<El>) -> El;
-}
+pub use cupertino_kit::controls::{
+    ChildOpt, TOOLBAR_H, TOOLBAR_R, flex_col, ic, label, label_trunc, label_wrap, pin_fill,
+};
+pub use cupertino_kit::glass::Tint;
+use cupertino_kit::{controls, glass as chrome};
 
-impl ChildOpt for El {
-    fn child_opt(self, c: Option<El>) -> El {
-        match c {
-            Some(c) => self.child(c),
-            None => self,
-        }
-    }
-}
-
-pub fn pin_fill(e: El) -> El {
-    e.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-}
-
-pub fn flex_col() -> El {
-    col().grow(1.0).shrink().min_w(0.0)
-}
-
+// Lyra's rectangular buttons use circular corners. The kit's button_box
+// enables continuous corners even for controls that didn't request them.
 pub fn button_box(key: &str, w: f32, h: f32, r: f32, title: &str) -> El {
     el().key(key)
         .size(w, h)
@@ -52,96 +38,27 @@ pub fn button_box(key: &str, w: f32, h: f32, r: f32, title: &str) -> El {
         .focusable(true)
 }
 
-pub fn label(s: impl IntoTextStr, font: TextStyle, color: Color) -> El {
-    text(s).font(font).color(color)
-}
-
-pub fn label_trunc(s: impl IntoTextStr, font: TextStyle, color: Color) -> El {
-    text(s).font(font).color(color).w_full().truncate()
-}
-
-pub fn label_wrap(s: impl IntoTextStr, font: TextStyle, color: Color) -> El {
-    text(s).font(font).color(color).w_full().wrap()
-}
-
-// ── Liquid Glass ─────────────────────────────────────────────────────────────
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tint {
-    Panel,
-    Bar,
-    Button,
-}
-
-/// Liquid Glass chrome: saturated backdrop blur under neutral tint, specular rim, inner sheen,
-/// and contact + ambient shadows. Under Reduce Transparency, draws an opaque panel.
-pub fn glass(e: El, radius: f32, tint: Tint, t: Theme) -> El {
-    let g = t.glass;
-    let fill = match (g.solid, tint) {
-        (true, _) => g.opaque,
-        (false, Tint::Panel) => g.panel,
-        (false, Tint::Bar) => g.bar,
-        (false, Tint::Button) => g.button,
-    };
-    let lift = if tint == Tint::Button { 0.6 } else { 1.0 };
-    let e = e
-        .radius(radius)
-        .continuous_corners()
-        .box_shadow(Shadow::core_animation(0.0, 0.5, 1.0, g.contact))
-        .box_shadow(Shadow::core_animation(
-            0.0,
-            8.0 * lift,
-            18.0 * lift,
-            g.ambient.alpha(g.ambient.a * lift),
-        ))
-        .box_shadow(Shadow {
-            x: 0.0,
-            y: 1.0,
-            blur: 1.0,
-            spread: 0.0,
-            color: g.sheen,
-            inset: true,
-        })
-        .border_gradient(1.0, g.rim_top, g.rim_bottom)
-        .fill(fill);
-    if g.solid {
+// Keep Lyra's stronger frost over busy artwork. The kit supplies all shadows,
+// rims and fills, and docked panes need no in-window blur at all.
+fn frost(e: El, sigma: f32, t: Theme) -> El {
+    if t.glass.solid {
         return e;
     }
-    let sigma = if tint == Tint::Button { 10.0 } else { 22.0 };
     e.backdrop_blur(
         BackdropBlur::new(sigma)
-            .saturate(g.saturate)
-            .brightness(g.brighten),
+            .saturate(t.glass.saturate)
+            .brightness(t.glass.brighten),
     )
 }
 
-/// Flat full-height docked pane (macOS 27 sidebar / right inspector): flush to the window edges
-/// with a translucent tint over the compositor Liquid Glass backdrop and a single hairline divider
-/// facing the main content column. When `blur_content` is true (narrow slide-over drawer over
-/// opaque content), also blurs the underlying page.
+pub fn glass(e: El, radius: f32, tint: Tint, t: Theme) -> El {
+    let e = chrome::glass_surface(e, radius, tint, false, t.kit);
+    frost(e, if tint == Tint::Button { 10.0 } else { 22.0 }, t)
+}
+
 pub fn docked_pane(e: El, divider_side: Side, blur_content: bool, t: Theme) -> El {
-    let g = t.glass;
-    let fill = if g.solid { g.opaque } else { g.panel };
-    let divider = if t.dark {
-        Color::WHITE.alpha(0.11)
-    } else {
-        t.sep
-    };
-    let sides = match divider_side {
-        Side::Top => [t.hair, 0.0, 0.0, 0.0],
-        Side::Right => [0.0, t.hair, 0.0, 0.0],
-        Side::Bottom => [0.0, 0.0, t.hair, 0.0],
-        Side::Left => [0.0, 0.0, 0.0, t.hair],
-    };
-    let e = e.fill(fill).border_sides(sides, divider);
-    if g.solid || !blur_content {
-        return e;
-    }
-    e.backdrop_blur(
-        BackdropBlur::new(22.0)
-            .saturate(g.saturate)
-            .brightness(g.brighten),
-    )
+    let e = chrome::docked_pane(e, divider_side, false, t.kit);
+    if blur_content { frost(e, 22.0, t) } else { e }
 }
 
 pub fn glass_btn(key: &str, i: &'static Icon, title: &str, t: Theme) -> El {
@@ -277,16 +194,12 @@ pub fn menu_row(
 
 // ── Icons, buttons, inputs & dividers ────────────────────────────────────────
 
-pub fn ic(i: &'static Icon, size: f32, c: Color) -> El {
-    icon(i, size).color(c)
-}
-
 pub fn divider(t: Theme) -> El {
-    el().w_full().h(t.hair).fill(t.sep)
+    controls::divider(t.kit)
 }
 
 pub fn divider_subtle(t: Theme) -> El {
-    el().w_full().h(t.hair).fill(t.sep_subtle)
+    controls::divider_subtle(t.kit)
 }
 
 pub fn padded_divider(px: f32, py: f32, color: Color, t: Theme) -> El {
@@ -297,7 +210,7 @@ pub fn padded_divider(px: f32, py: f32, color: Color, t: Theme) -> El {
 }
 
 pub fn v_sep(h: f32, color: Color, t: Theme) -> El {
-    el().w(t.hair).h(h).fill(color).a11y_hidden()
+    controls::v_sep(h, color, t.kit)
 }
 
 pub fn icon_btn(key: &str, i: &'static Icon, size: f32, color: Color, title: &str, t: Theme) -> El {
@@ -358,8 +271,6 @@ fn pill_btn(
         .child(label(title, theme::BODY_STRONG, ink))
 }
 
-pub const TOOLBAR_H: f32 = 32.0;
-pub const TOOLBAR_R: f32 = 8.0;
 pub const TOOLBAR_SEG_INSET: f32 = 2.0;
 pub const TOOLBAR_SEG_R: f32 = 6.0;
 pub const TOOLBAR_GAP: f32 = 8.0;
@@ -856,6 +767,8 @@ pub fn title_with_explicit(
 
 // ── Equaliser ────────────────────────────────────────────────────────────────
 
+pub const AMBIENT_FPS: f32 = 18.0;
+
 static EQ_A: [Beat; 3] = [
     Beat::new(0.0).translate(0.0, 8.0),
     Beat::new(0.42).translate(0.0, 1.0),
@@ -887,7 +800,7 @@ pub fn equalizer(key: &str, playing: bool, c: Color) -> El {
         let bar = el().key(k).w(2.6).h(12.0).radius(1.3).fill(c);
         r = r.child(if playing {
             // The bars are tiny: half the frames look the same and leave the window still between.
-            bar.looping(LoopSpec::sequence(Sequence::new(beats).repeating()).fps(30.0))
+            bar.looping(LoopSpec::sequence(Sequence::new(beats).repeating()).fps(AMBIENT_FPS))
         } else {
             bar.offset(0.0, rest)
         });
@@ -1326,8 +1239,7 @@ pub fn horizontal_strip(s: &Lyra, bounds_id: &str, key: &str, strip: El, fade: f
                 // it still has room to scroll in that direction; at the edge, let it bubble up to
                 // `keys::on_nav_wheel` for two-finger swipe navigation.
                 let can_scroll = max_x > 0.5
-                    && ((ev.dx < 0.0 && offset_x < max_x - 0.5)
-                        || (ev.dx > 0.0 && offset_x > 0.5));
+                    && ((ev.dx < 0.0 && offset_x < max_x - 0.5) || (ev.dx > 0.0 && offset_x > 0.5));
                 if can_scroll {
                     tx.forward_wheel_to(target_key.clone());
                 }
@@ -1398,6 +1310,15 @@ pub fn failed_state(
 }
 
 pub fn skeleton(key: &str, w: f32, h: f32, r: f32, t: Theme) -> El {
+    let base = el()
+        .key(key)
+        .size(w, h)
+        .radius(r)
+        .clip_rounded(r)
+        .fill(t.control);
+    if !t.animate {
+        return base;
+    }
     let shimmer = pin_fill(el())
         .linear_gradient(
             PI / 2.0,
@@ -1407,13 +1328,8 @@ pub fn skeleton(key: &str, w: f32, h: f32, r: f32, t: Theme) -> El {
                 (0.7, Color::WHITE.alpha(0.0)),
             ],
         )
-        .looping(LoopSpec::slide(1.6, [-1.0, 0.0], [1.0, 0.0]));
-    el().key(key)
-        .size(w, h)
-        .radius(r)
-        .clip_rounded(r)
-        .fill(t.control)
-        .child(shimmer)
+        .looping(LoopSpec::slide(1.6, [-1.0, 0.0], [1.0, 0.0]).fps(AMBIENT_FPS));
+    base.child(shimmer)
 }
 
 pub fn loading_cards(key: &str, t: Theme) -> El {
