@@ -128,14 +128,22 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         }
     }
     let insets = frame_insets(s, cx);
-    let chrome_lead = leading_inset(insets.leading, cx.titlebar_inset());
     // Rune drew its own frame for this window (`Titlebar::own_frame`, or a compositor that draws
-    // none), not the desktop's titlebar. On KDE Plasma, Breeze buttons stand in for Rune's
-    // (`Titlebar::controls(false)` zeroes its insets).
+    // none), not the desktop's titlebar. On Linux we render authentic macOS traffic lights at
+    // the top-left of the full-size content view (`cupertino_kit::window_traffic_lights`).
     let own_frame = insets.height > 0.0;
-    let breeze_frame = s.frame_launch.kde && own_frame;
+    let show_traffic_lights =
+        cfg!(target_os = "linux") && own_frame && !s.mini.active && !cx.is_full_screen();
+    let chrome_lead = leading_inset(insets.leading, cx.titlebar_inset())
+        .max(if show_traffic_lights { 66.0 } else { 0.0 });
+    let breeze_frame = s.frame_launch.kde && own_frame && !show_traffic_lights;
     let breeze = breeze_frame && !s.mini.active && !cx.is_full_screen();
     let maximized = cx.is_maximized();
+    let win_radius = if own_frame {
+        cupertino_kit::window_corner_radius(cx)
+    } else {
+        0.0
+    };
     let shown = caption::shown(cx.window_actions());
     // Room the window's buttons take at the trailing edge of the top bar and of full-screen Now
     // Playing's.
@@ -147,18 +155,57 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
     } else {
         (insets.trailing, insets.trailing)
     };
-    let caption = |place: caption::Place, backdrop: bool| {
-        breeze.then(|| {
-            let t = if place == caption::Place::NowPlaying {
-                // Full-screen Now Playing's chrome is always the dark glass (`fs_top_bar`).
-                let mut g = Theme::resolve(true, 1.0, s.accent);
-                g.hair = t.hair;
-                g.glass.solid = t.glass.solid;
-                g
-            } else {
-                t
+    let traffic_lights = |place: caption::Place| {
+        show_traffic_lights.then(|| {
+            let y = match place {
+                caption::Place::TopBar => (TOP - 12.0) * 0.5,
+                caption::Place::NowPlaying => (TOP + 6.0 - 12.0) * 0.5,
             };
-            caption::buttons(s, place, &shown, maximized, backdrop, t)
+            let kt = if place == caption::Place::NowPlaying {
+                Theme::resolve(true, 1.0, s.accent).kit
+            } else {
+                t.kit
+            };
+            el().key("window-traffic-lights")
+                .role("group")
+                .label("Window controls")
+                .pin(Some(14.0), Some(y), None, None)
+                .child(cupertino_kit::window_traffic_lights(
+                    s.main_window.focused,
+                    maximized,
+                    kt,
+                ))
+        })
+    };
+    let window_rim = || {
+        (win_radius > 0.0).then(|| {
+            let rim = if t.dark {
+                Color::WHITE.alpha(0.14)
+            } else {
+                Color::BLACK.alpha(0.10)
+            };
+            pin_fill(el().key("window-rim"))
+                .radius(win_radius)
+                .continuous_corners()
+                .border(1.0, rim)
+                .a11y_hidden()
+                .raise()
+        })
+    };
+    let caption = |place: caption::Place, backdrop: bool| {
+        traffic_lights(place).or_else(|| {
+            breeze.then(|| {
+                let t = if place == caption::Place::NowPlaying {
+                    // Full-screen Now Playing's chrome is always the dark glass (`fs_top_bar`).
+                    let mut g = Theme::resolve(true, 1.0, s.accent);
+                    g.hair = t.hair;
+                    g.glass.solid = t.glass.solid;
+                    g
+                } else {
+                    t
+                };
+                caption::buttons(s, place, &shown, maximized, backdrop, t)
+            })
         })
     };
 
@@ -181,15 +228,22 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
         cx.set_titlebar(rune::Titlebar::new(28.0).controls(false));
         return overlays(root.child(mini::view(s, w, h, t)), s, w, h, false, false, t);
     }
-    cx.set_titlebar(rune::Titlebar::new(TOP).controls(!breeze_frame));
+    cx.set_titlebar(rune::Titlebar::new(TOP).controls(!(own_frame && cfg!(target_os = "linux")) && !breeze_frame));
     if first_run::shows(s) {
-        let root = root.child(first_run::view(s, t)).child(
-            el().key("drag")
-                .pin(Some(0.0), Some(0.0), Some(0.0), None)
-                .h(TOP)
-                .window_drag(),
-        );
-        return with_caption(root, caption(caption::Place::TopBar, false));
+        let root = root
+            .child(first_run::view(s, t))
+            .child(
+                el().key("drag")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                    .h(TOP)
+                    .window_drag(),
+            );
+        let root = with_caption(root, caption(caption::Place::TopBar, false));
+        return if win_radius > 0.0 {
+            cupertino_kit::full_size_window(cx, root, t.kit)
+        } else {
+            root
+        };
     }
     if s.fullscreen {
         let fs = player::fullscreen(
@@ -201,32 +255,41 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
             cx.is_reduced_motion(),
             t,
         );
-        return with_caption(
+        let root = with_caption(
             overlays(root.child(fs), s, w, h, false, false, t),
             caption(caption::Place::NowPlaying, false),
         );
+        return root.child_opt(window_rim());
     }
 
     let content_w = (w - sh.lead - panel_w).max(200.0);
+    let content_l_r = if sh.lead > 0.0 { 0.0 } else { win_radius };
+    let content_r_r = if panel_w > 0.0 { 0.0 } else { win_radius };
+    let mut content_el = el()
+        .key("content")
+        .pin(Some(sh.lead), Some(0.0), Some(panel_w), Some(0.0))
+        .fill(t.bg)
+        .transition(Transition::opacity())
+        .motion(theme::GLIDE)
+        .on_wheel(crate::keys::on_nav_wheel)
+        .child(pages::page(
+            s,
+            content_w,
+            0.0,
+            sh.sidebar_docked,
+            0.0,
+            own_frame,
+            t,
+        ));
+    content_el = if content_l_r > 0.0 || content_r_r > 0.0 {
+        content_el
+            .continuous_corners()
+            .clip_corners([content_l_r, content_r_r, content_r_r, content_l_r])
+    } else {
+        content_el.clip_soft(0.0)
+    };
     let mut root = root
-        .child(
-            el().key("content")
-                .pin(Some(sh.lead), Some(0.0), Some(panel_w), Some(0.0))
-                .fill(t.bg)
-                .clip_soft(0.0)
-                .transition(Transition::opacity())
-                .motion(theme::GLIDE)
-                .on_wheel(crate::keys::on_nav_wheel)
-                .child(pages::page(
-                    s,
-                    content_w,
-                    0.0,
-                    sh.sidebar_docked,
-                    0.0,
-                    own_frame,
-                    t,
-                )),
-        )
+        .child(content_el)
         .child(
             el().key("drag")
                 .pin(Some(sh.lead), Some(0.0), Some(panel_w), None)
@@ -266,9 +329,15 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
     }
     if sh.sidebar_visible {
         let ver = sidebar_version(s, chrome_lead, sh.sidebar_w, sh.overlay_mode, t);
-        root = root.child(memo("sidebar", ver, || {
+        let mut sb = memo("sidebar", ver, || {
             sidebar(s, chrome_lead, sh.sidebar_w, sh.overlay_mode, t).raise()
-        }));
+        });
+        if win_radius > 0.0 && !sh.overlay_mode {
+            sb = sb
+                .continuous_corners()
+                .clip_corners([win_radius, 0.0, 0.0, win_radius]);
+        }
+        root = root.child(sb);
     }
     let bar_trail = panel_w;
     let bar_w = (w - sh.bar_lead - bar_trail - BAR_MARGIN_X * 2.0).max(260.0);
@@ -294,13 +363,22 @@ pub fn view(s: &Lyra, cx: &mut Cx<Lyra>) -> El {
                 .then(|| player::floating_bottom_mask(sh.bar_lead, bar_trail, t)),
         )
         .child(player::bar(s, sh.bar_lead, bar_trail, bar_w, t).raise())
-        .child_opt(show_inspector.then(|| player::inspector(s, panel_w, top_trail, t).raise()))
+        .child_opt(show_inspector.then(|| {
+            let mut insp = player::inspector(s, panel_w, top_trail, t).raise();
+            if win_radius > 0.0 {
+                insp = insp
+                    .continuous_corners()
+                    .clip_corners([0.0, win_radius, win_radius, 0.0]);
+            }
+            insp
+        }))
         .child_opt(round_glass(insets.leading, true))
         .child_opt(round_glass(insets.trailing, false));
     with_caption(
         overlays(root, s, w, h, bar_has_quality, sh.sidebar_docked, t),
         caption(caption::Place::TopBar, !show_inspector),
     )
+    .child_opt(window_rim())
 }
 
 /// What the window's own controls take of the top bar, or what a headless scene previews
@@ -1529,7 +1607,7 @@ mod frame_tests {
     fn labels(rt: &Runtime<Lyra>) -> Vec<String> {
         rt.elements()
             .into_iter()
-            .filter(|e| e.path.contains("/breeze-caption/") && e.role == "button")
+            .filter(|e| e.path.contains("/window-traffic-lights/") && e.role == "button")
             .filter_map(|e| e.label)
             .collect()
     }
@@ -1539,20 +1617,22 @@ mod frame_tests {
     }
 
     #[test]
-    fn kde_draws_breeze_buttons_in_a_window_controls_group() {
+    fn own_frame_draws_traffic_lights_in_a_window_controls_group() {
         let rt = framed(lyra(true, Panel::None), Some(0.0), WindowActions::default());
         let group = rt.find_by_role("group", "Window controls").expect("group");
-        assert_eq!(group.key.as_deref(), Some("breeze-caption"));
-        assert_eq!(labels(&rt), ["Minimize", "Maximize", "Close"]);
+        assert_eq!(group.key.as_deref(), Some("window-traffic-lights"));
+        assert_eq!(
+            labels(&rt),
+            ["Close Window", "Minimize Window", "Zoom Window"]
+        );
     }
 
     #[test]
-    fn breeze_buttons_follow_the_window_managers_actions() {
-        let actions = WindowActions::default()
-            .with_minimize(Some(false))
-            .with_maximize(Some(false));
-        let rt = framed(lyra(true, Panel::None), Some(0.0), actions);
-        assert_eq!(labels(&rt), ["Close"]);
+    fn traffic_lights_clear_sidebar_wordmark_in_own_frame() {
+        let rt = framed(lyra(true, Panel::None), Some(0.0), WindowActions::default());
+        let lights = rect(&rt, "window-traffic-lights").expect("traffic lights");
+        let wordmark = rect(&rt, "sidebar-wordmark").expect("wordmark");
+        assert!(clear_of(lights, wordmark), "{lights:?} vs {wordmark:?}");
     }
 
     #[test]
@@ -1561,13 +1641,14 @@ mod frame_tests {
         // Rune's, so nothing of Lyra's own in the corner.
         for kde in [true, false] {
             let rt = framed(lyra(kde, Panel::Queue), None, WindowActions::default());
+            assert!(rect(&rt, "window-traffic-lights").is_none());
             assert!(rect(&rt, "breeze-caption").is_none());
             assert!(rect(&rt, "caption-backdrop").is_none());
         }
     }
 
     #[test]
-    fn inspector_stays_full_height_clear_of_breeze_buttons() {
+    fn inspector_stays_full_height_clear_of_window_controls() {
         let rt = framed(
             lyra(true, Panel::Queue),
             Some(0.0),
@@ -1576,10 +1657,9 @@ mod frame_tests {
         let panel = rect(&rt, "inspector").expect("inspector");
         assert_eq!(panel[1], 0.0);
         assert!((panel[3] - 800.0).abs() < 0.5);
-        let caption = rect(&rt, "breeze-caption").expect("buttons");
+        let caption = rect(&rt, "window-traffic-lights").expect("buttons");
         let close = rect(&rt, "close-drawer").expect("close");
         assert!(clear_of(caption, close), "{caption:?} vs {close:?}");
-        // Over the panel's glass, the buttons need no capsule of their own.
         assert!(rect(&rt, "caption-backdrop").is_none());
     }
 

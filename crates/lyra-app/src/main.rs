@@ -123,10 +123,11 @@ fn main() {
     // `RUNE_LINUX_FRAME` overrides it. On KDE Plasma, Lyra draws Breeze's window buttons itself
     // (`ui::caption`).
     let frame = app::FrameLaunch::detect(saved.window_frame);
+    let use_own_frame = frame.forced.unwrap_or(frame.own_frame);
     let titlebar = if launch_mini {
         Titlebar::new(28.0).controls(false)
     } else {
-        Titlebar::new(ui::TOP).controls(!frame.breeze())
+        Titlebar::new(ui::TOP).controls(!use_own_frame)
     }
     .own_frame(frame.own_frame);
     let initial_scheme = if headless {

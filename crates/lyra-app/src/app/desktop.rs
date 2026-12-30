@@ -563,11 +563,9 @@ fn is_kde(desktop: Option<&str>) -> bool {
     })
 }
 
-/// Whether Lyra draws its own frame by default. On KDE Plasma it would save a second titlebar
-/// above Lyra's top bar, but Rune's frame has no shadow there and no resize area outside the
-/// window (#16), so it stays opt-in until it does. GNOME draws no titlebar, and Rune draws a
-/// frame there whatever Lyra asks.
-const OWN_FRAME_DEFAULT: bool = false;
+/// Draw Lyra's own full-size macOS-style window frame by default so Linux compositors
+/// don't stack a separate server-side titlebar above the Liquid Glass sidebar and top bar.
+const OWN_FRAME_DEFAULT: bool = true;
 
 /// What Lyra asks Rune for with `pref`.
 pub fn wants_own_frame(pref: WindowFrame) -> bool {
@@ -602,8 +600,8 @@ mod frame_tests {
     use super::*;
 
     #[test]
-    fn own_frame_is_opt_in() {
-        assert!(!wants_own_frame(WindowFrame::Auto));
+    fn own_frame_is_default() {
+        assert!(wants_own_frame(WindowFrame::Auto));
         assert!(wants_own_frame(WindowFrame::Lyra));
         assert!(!wants_own_frame(WindowFrame::Desktop));
     }
@@ -618,8 +616,8 @@ mod frame_tests {
 
     #[test]
     fn frame_pref_keeps_the_default_as_auto() {
-        assert_eq!(frame_pref(false), WindowFrame::Auto);
-        assert_eq!(frame_pref(true), WindowFrame::Lyra);
+        assert_eq!(frame_pref(true), WindowFrame::Auto);
+        assert_eq!(frame_pref(false), WindowFrame::Desktop);
     }
 
     #[cfg(target_os = "linux")]
